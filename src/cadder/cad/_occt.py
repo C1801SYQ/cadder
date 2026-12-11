@@ -41,6 +41,8 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation
 from OCP.TopLoc import TopLoc_Location
 
+from cadder.cad._step import StepNode
+
 #: Linear tolerance (mm) of the triangulation behind :meth:`Solid.mesh` and the STL export
 MESH_TOLERANCE = float(os.environ.get("CADDER_MESH_TOL", "0.01"))
 #: Angular tolerance (radians) of the same
@@ -56,10 +58,12 @@ UNCOLORED: RGBA = (0.9764705896377563, 0.843137264251709, 0.1725490242242813, 1.
 
 __all__ = [
     "Solid",
+    "StepNode",
     "circle",
     "cube",
     "cylinder",
     "export",
+    "export_step",
     "hull",
     "linear_extrude",
     "mirror",
@@ -661,11 +665,21 @@ def _svg_scale() -> float:
     return float(box.max.X) / 1000
 
 
+def export_step(root: StepNode, path: str) -> None:
+    """Write a tree of parts and assemblies as STEP (names, face colors, placements, shared shapes)."""
+    from cadder.cad._occt_step import write_step
+
+    write_step(root, path)
+
+
 def export(solid: Solid, path: str) -> None:
-    """Write ``solid`` to ``path``: an ASCII STL (``.stl``)."""
+    """Write ``solid`` to ``path``: an ASCII STL (``.stl``) or a STEP file (``.step``, ``.stp``)."""
     suffix = Path(path).suffix.lower()
+    if suffix in (".step", ".stp"):
+        export_step(StepNode(Path(path).stem, solid), path)
+        return
     if suffix != ".stl":
-        raise ValueError(f"the OCCT backend exports .stl here, not {suffix or path}")
+        raise ValueError(f"the OCCT backend exports .stl and .step, not {suffix or path}")
     points, triangles, _ = _triangulate(solid.shape)
     corners = points[triangles]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])

@@ -20,11 +20,13 @@ if TYPE_CHECKING:
     # the types are the contract of PythonSCAD's API (pythonscad-stubs); the other backend follows it
     from cadder.cad._pythonscad import (
         Solid,
+        StepNode,
         circle,
         color,
         cube,
         cylinder,
         export,
+        export_step,
         hull,
         linear_extrude,
         mirror,
@@ -40,11 +42,13 @@ if TYPE_CHECKING:
 elif BACKEND == "pythonscad":
     from cadder.cad._pythonscad import (
         Solid,
+        StepNode,
         circle,
         color,
         cube,
         cylinder,
         export,
+        export_step,
         hull,
         linear_extrude,
         mirror,
@@ -60,10 +64,12 @@ elif BACKEND == "pythonscad":
 elif BACKEND == "occt":
     from cadder.cad._occt import (
         Solid,
+        StepNode,
         circle,
         cube,
         cylinder,
         export,
+        export_step,
         hull,
         linear_extrude,
         mirror,
@@ -83,11 +89,13 @@ else:
 __all__ = [
     "BACKEND",
     "Solid",
+    "StepNode",
     "circle",
     "color",
     "cube",
     "cylinder",
     "export",
+    "export_step",
     "hull",
     "linear_extrude",
     "mirror",

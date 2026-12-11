@@ -5,6 +5,7 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
 
     cadder check                 # design checks + key numbers
     cadder stl [NAMES]           # parts → stl/
+    cadder step [NAMES]          # parts and assemblies → step/*.step (CADDER_BACKEND=occt)
     cadder render [NAMES]        # parts + assemblies → renders/*.png (PythonSCAD app)
     cadder render --inspect      # all views → renders/inspect/<name>_<view>.png
     cadder csg NAME              # a part or assembly as OpenSCAD CSG (the PythonSCAD preview)
@@ -44,6 +45,7 @@ import typer
 from cadder.checks import DesignError
 from cadder.project import Project, find_spec, load_project
 from cadder.render import export_stls, render_pngs, select, shown, target_csg
+from cadder.step import export_steps
 
 
 def reports_errors[**P](command: Callable[P, None]) -> Callable[P, None]:
@@ -272,6 +274,21 @@ def _stl_command(
     """Export parts to STL."""
     project: Project = ctx.obj
     export_stls(project, names, out, log=typer.echo)
+
+
+def _step_command(
+    ctx: typer.Context,
+    names: Annotated[
+        list[str] | None, typer.Argument(help="Part or assembly names (default: the assemblies and the made parts).")
+    ] = None,
+    out: OutDir = None,
+    print_frame: Annotated[
+        bool, typer.Option(help="Export parts as they are printed (default: their model frame).")
+    ] = False,
+) -> None:
+    """Export parts and assemblies to STEP (needs CADDER_BACKEND=occt)."""
+    project: Project = ctx.obj
+    export_steps(project, names, out, print_frame=print_frame, log=typer.echo)
 
 
 def _render_command(
@@ -724,6 +741,7 @@ def _all_command(ctx: typer.Context, pythonscad: PythonscadBinary = None) -> Non
 _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("check", _check_command),
     ("stl", _stl_command),
+    ("step", _step_command),
     ("render", _render_command),
     ("csg", _csg_command),
     ("part", _part_command),

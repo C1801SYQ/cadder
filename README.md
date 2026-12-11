@@ -78,7 +78,7 @@ complete small example.
 | `cadder.geometry` | Facet settings (`FN`, `CADDER_FN`), `box`, teardrop holes, the sketch loader `load_sketch` (SVG, and CPSK files solved with `params` overrides), small vector helpers |
 | `cadder.cpsk` | CPSK parametric sketches ([spec](docs/cpsk/spec-0.1.md)): everything in `cpsk_core`, plus `solve` (FreeCAD's PlaneGCS solver through `planegcs`; degrees of freedom, redundant and conflicting constraints as diagnostics; `strict`), `to_svg` (a profile for `load_sketch`) |
 | `cpsk_core` | The CPSK format without a solver, standard library only and Python ≥ 3.11 so FreeCAD's Python can use it: the lossless `Document` (parse, build, canonical `write`, canonical constraint placement `nest_constraints`), `load`/`loads`/`compile_document` (validation, nesting, formulas, variable overrides) into a `Sketch` |
-| `cadder.cad` | cadder's geometry API (`cube`, `cylinder`, `linear_extrude`, `Solid`, `export`, ...): projects and cadder import geometry from here, never from `pythonscad`; the backend is `$CADDER_BACKEND`: `pythonscad` (default) or `occt` (exact B-rep solids on OpenCASCADE through build123d; `pip install cadder[occt]`; no STEP export yet) |
+| `cadder.cad` | cadder's geometry API (`cube`, `cylinder`, `linear_extrude`, `Solid`, `export`, ...): projects and cadder import geometry from here, never from `pythonscad`; the backend is `$CADDER_BACKEND`: `pythonscad` (default) or `occt` (exact B-rep solids on OpenCASCADE through build123d; `pip install cadder[occt]`; the only one that exports STEP) |
 | `pythonscad-stubs` | Type information for `pythonscad` (which ships none), as a PEP 561 stub-only package: installing cadder is enough for mypy to check a project's PythonSCAD calls, `Solid` included (import it from `cadder.cad`, under `if TYPE_CHECKING:`) |
 | `cpsk_freecad` | The FreeCAD addon's package (`freecad-addon/CPSK/`, runs in FreeCAD's Python; not in the wheel): `export_sketch` writes a Sketcher sketch as a `.cpsk` file, refusing unsupported features with a list; `import_sketch` creates a sketch and its VarSet from one; ids, names and metadata survive both round trips. The addon (`Init.py`, `importCPSK.py`) adds `.cpsk` to FreeCAD's File > Open, Import and Export; `make freecad-addon` installs it ([plan](docs/cpsk/freecad-plugin-plan.md)) |
 | `cadder.printing` | `Tolerances` for FDM prints (clearance holes, nut traps, fits) and `nut_slot`, a hex pocket for a nut pressed in sideways |
@@ -110,6 +110,7 @@ complete small example.
 |---|---|
 | `check` | Design checks and the project's key numbers |
 | `stl [NAMES]` | Export the printed parts to `stl/` |
+| `step [NAMES] [--print-frame]` | Export assemblies and the made parts to `step/` as STEP: exact surfaces, names, face colors, placements, one shape per distinct part (needs `CADDER_BACKEND=occt`; a name that is both a part and an assembly gives `NAME.step` and `NAME_assembly.step`) |
 | `render [NAMES] [--inspect]` | PNGs of parts and assemblies (needs the PythonSCAD app) |
 | `csg NAME [--out FILE]` | A part or assembly as OpenSCAD CSG, for showing it in the PythonSCAD app (a project's preview script) |
 | `part [--list] [NAME] [--json] [--stl PATH]` | A part's (or bonded check's) material, profile and FEM specification |

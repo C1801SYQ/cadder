@@ -1,6 +1,6 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phases 1 and 2 done** (2026-12-11). Scope decisions are below; phases in §6.
+Status: **draft, refined; phases 1–3 done** (2026-12-11). Scope decisions are below; phases in §6.
 
 **Decisions so far** (all but the build-time budget, §8)
 
@@ -148,7 +148,7 @@ comparison. It could still be the long-term direction *after* the facade migrati
    switch imports at their own pace.
 2. **OCCT backend** behind the facade (done). Parity tests run on both backends: volume, bounding
    box, and a mesh distance between the two results for each fixture part and hardware class.
-3. **STEP export** (`cadder step`), parts then assemblies; tests read the file back with OCP
+3. **STEP export** (`cadder step`), parts then assemblies (done); tests read the file back with OCP
    (valid solids, names, colours, instance count).
 4. **Consumers on the OCCT backend:** VTK renders, studio, diff, cut list, FreeCAD export.
 5. **Switch the default** to OCCT; migrate projects (imports, any 3D hull, `fn` assumptions);
@@ -290,3 +290,22 @@ What the port taught us (decisions for the later phases):
 - Not supported yet: `rotate_extrude`, `linear_extrude` with `twist`/`scale`, `polygon(paths=)`,
   non-uniform `scale`, a polygonal cone, `align(objmat=)`; `str(solid)` (CSG text) has no
   equivalent, so `cadder render` and `cadder csg` need PythonSCAD until phase 4.
+
+## 12. Phase 3: done
+
+`cadder step [NAMES] [--out DIR] [--print-frame]` (`cadder.step`) writes `step/<name>.step` for
+the assemblies and the parts the project makes (or the names given), on `CADDER_BACKEND=occt`; the
+PythonSCAD backend says what it needs. `cadder.cad` gains `StepNode` (a part or an assembly with
+placement, color, name and product) and `export_step`; `export(solid, "x.step")` writes one part.
+
+- **Writer** (`cadder.cad._occt_step`): an XCAF document written by OpenCASCADE's STEP writer:
+  every face's color is a style, parts and instances are named (instance paths:
+  `gantry/carriage/wheel_0`), and instances of equal parts share one B-rep (the placements are
+  `NEXT_ASSEMBLY_USAGE_OCCURRENCE`s). A mirror image is its own shape (a placement can't mirror);
+  an instance repainted (`color=`) gets a copy of its own, because XCAF colors belong to the shape.
+- **Reader** (`read_step`): the same document read back as a tree (names, placements, solids,
+  volume, face colors), for the tests and for checking a file.
+- **Checked in FreeCAD 1.x:** the fixture's `slide` and `stack` assemblies open with every
+  solid valid, the instance and part names as labels.
+- Not done: assembly joints and motion (the FreeCAD export keeps them), STEP of a sub-assembly
+  by path, units other than mm, colors by face on repeated-and-repainted instances beyond one color.
