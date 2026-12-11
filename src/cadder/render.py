@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from cadder.project import Project
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: Image size and camera options passed to PythonSCAD for every render.
 RENDER_OPTIONS = (
@@ -65,7 +65,7 @@ def export_stls(
     log: Callable[[str], None] = print,
 ) -> list[Path]:
     """Export the project's parts as STL (default: all printed ones); returns the paths."""
-    from pythonscad import export
+    from cadder.cad import export
 
     project.check_design()
     parts = project.parts()

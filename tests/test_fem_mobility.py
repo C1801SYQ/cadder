@@ -5,9 +5,9 @@ import dataclasses
 import numpy as np
 import pytest
 from demo.project import LIBRARY
-from pythonscad import cube, export
 
 from beams import H, L, W, pinned_beam_spec
+from cadder.cad import cube, export
 from cadder.fem.applied import SpecError
 from cadder.fem.mobility import Hold, free_motions
 from cadder.fem.runner import RunOptions, analyze

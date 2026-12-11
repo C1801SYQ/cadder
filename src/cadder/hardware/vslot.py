@@ -10,8 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pythonscad import cylinder, linear_extrude
-
+from cadder.cad import cylinder, linear_extrude
 from cadder.component import HandleSet
 from cadder.geometry import load_sketch
 from cadder.handles import Handle, face_handle, handle
@@ -19,7 +18,7 @@ from cadder.hardware.model import Hardware
 from cadder.naming import num, num_up
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: The profile sketches live next to this module.
 SKETCH_DIR = Path(__file__).parent

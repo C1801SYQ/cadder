@@ -1,8 +1,8 @@
 """The measuring helpers the other tests rely on."""
 
 import pytest
-from pythonscad import cube, sphere
 
+from cadder.cad import cube, sphere
 from cadder.testing import bounding_box, connected_groups, shell_count, touching, volume
 
 

@@ -6,9 +6,8 @@ mirrored pair of tabs on its sides. The ``slide`` assembly grounds the rail and 
 along it (parameter ``position``).
 """
 
-from pythonscad import cube, cylinder
-
 from cadder.assembly import Assembly, AssemblyBuilder, Parameter, Slider
+from cadder.cad import cube, cylinder
 from cadder.handles import Handle, face_handle
 from cadder.hardware import SocketHeadScrew
 from cadder.part import PrintedPart, PurchasedPart

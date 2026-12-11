@@ -11,7 +11,7 @@ from cadder.part import PurchasedPart
 from cadder.types import Vec3
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 DOWN: Vec3 = (0, 0, -1)
 UP: Vec3 = (0, 0, 1)

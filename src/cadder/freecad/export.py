@@ -134,7 +134,7 @@ def shared_name(first: Component, size: int) -> str:
 
 def export_assembly(assembly: FreeCadAssembly, out_dir: Path, log: Callable[[str], None] = print) -> Path:
     """Write the assembly's STLs and manifest into ``out_dir/<name>/``; returns the manifest."""
-    from pythonscad import export
+    from cadder.cad import export
 
     components, bodies, joints = assembly.resolve()
     folder = out_dir / assembly.name
@@ -198,7 +198,7 @@ def _export_placed(
     components: Sequence[Component], entries: dict[str, dict[str, Any]], stl_dir: Path, log: Callable[[str], None]
 ) -> None:
     """One STL per ``shape`` of the components with a placement, in the shape's own frame."""
-    from pythonscad import export
+    from cadder.cad import export
 
     by_shape: dict[str, list[Component]] = {}
     for c in components:

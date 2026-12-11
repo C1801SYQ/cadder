@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from cadder.types import Matrix, Vec3
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 RGB = tuple[int, int, int]
 

@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from demo.project import SLIDE
 from demo.slide import RAIL, SLED, SLED_ASSEMBLY
-from pythonscad import cube
 
 from cadder.assembly import Assembly, AssemblyBuilder, Slider
+from cadder.cad import cube
 from cadder.freecad import Body, Component, FreeCadAssembly, Joint
 from cadder.freecad.export import BUILD_SCRIPT, build_assembly, export_assembly, shared_name
 from cadder.freecad.from_model import from_assembly

@@ -39,8 +39,14 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
+select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF", "TID"]
 ignore = ["RUF001", "RUF002", "RUF003"]  # ×, –, → in docstrings and comments
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pythonscad".msg = "import geometry from cadder.cad, not from a geometry library"
+
+[tool.ruff.lint.per-file-ignores]
+"preview.py" = ["TID251"]  # runs inside the PythonSCAD app, which can't load cadder
 
 [tool.ruff.lint.isort]
 known-first-party = ["__PACKAGE__"]

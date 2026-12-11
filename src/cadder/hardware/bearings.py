@@ -3,14 +3,13 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cylinder
-
+from cadder.cad import cylinder
 from cadder.component import HandleSet
 from cadder.hardware.model import Hardware, end_faces
 from cadder.naming import num, slug
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)

@@ -42,7 +42,7 @@ def _get_any(name: str, parts: Mapping[str, Part], bonded: Mapping[str, BondedCh
 
 def export_part_stl(name: str, dest: Path, parts: Mapping[str, Part]) -> None:
     """Write the part, in its analysis frame, as an STL file."""
-    from pythonscad import export
+    from cadder.cad import export
 
     export(_get(name, parts).analysis_geometry(), str(dest))
 

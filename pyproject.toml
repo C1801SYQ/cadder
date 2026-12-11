@@ -75,6 +75,11 @@ ignore = [
 # cadder is a framework: it never imports a project (its tests use their own fixture project)
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "plotzker".msg = "cadder must not depend on a project"
+"pythonscad".msg = "import geometry from cadder.cad: the backend module is the only one that imports pythonscad"
+
+[tool.ruff.lint.per-file-ignores]
+"src/cadder/cad/_pythonscad.py" = ["TID251"]  # the backend itself
+"src/cadder/diff/snapshot.py" = ["TID251"]  # runs old revisions of a project, which import pythonscad
 
 [tool.ruff.lint.isort]
 known-first-party = ["cadder", "cpsk_core", "cpsk_freecad"]

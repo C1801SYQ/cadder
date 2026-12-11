@@ -5,8 +5,8 @@ import dataclasses
 import pytest
 from demo import slide
 from demo.project import BLOCK, LIBRARY, PLATE
-from pythonscad import cube
 
+from cadder.cad import cube
 from cadder.handles import Handle, face_handle, handle
 from cadder.materials import Material
 from cadder.part import (

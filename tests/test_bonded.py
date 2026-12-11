@@ -8,11 +8,11 @@ from pathlib import Path
 import demo
 import pytest
 from demo.project import LIBRARY, PROJECT
-from pythonscad import cube, export
 from typer.testing import CliRunner
 
 from beams import LOAD_N, H, L, W, pinned_beam_spec  # each of the beam's two layers is H / 2 thick
 from cadder.assembly import Bond, BondedCheck, Member
+from cadder.cad import cube, export
 from cadder.cli import make_app
 from cadder.fem.applied import SpecError
 from cadder.fem.report import status_lines

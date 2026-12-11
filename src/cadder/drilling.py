@@ -15,13 +15,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pythonscad import cylinder
-
+from cadder.cad import cylinder
 from cadder.drawing import SvgDrawing, markdown_table, stroke, write_pdf
 from cadder.geometry import FN_HOLE
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 Face = Literal["top", "underside"]
 SIDE_TOP: Face = "top"

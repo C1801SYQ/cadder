@@ -14,9 +14,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 from demo.project import LIBRARY
-from pythonscad import cube, cylinder, export
 
 from beams import LOAD_N, H, L, W, pinned_beam_spec
+from cadder.cad import cube, cylinder, export
 from cadder.cli import stopped_by_signals
 from cadder.fem import ccx, pool, solve
 from cadder.fem.applied import force_on_region, moment_on_region, net_force, rigid_load

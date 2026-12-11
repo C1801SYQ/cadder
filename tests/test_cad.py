@@ -1,0 +1,54 @@
+"""The geometry API (``cadder.cad``): one backend module imports the geometry library."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+import cadder
+from cadder import cad
+
+#: modules that may import ``pythonscad``: the backend, and the diff's subprocess for old revisions
+ALLOWED = {"cad/_pythonscad.py", "diff/snapshot.py"}
+
+
+def test_only_the_backend_imports_pythonscad() -> None:
+    root = Path(cadder.__file__).parent
+    importers = {
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if re.search(r"^\s*(from|import) pythonscad\b", path.read_text(), re.MULTILINE)
+    }
+    assert importers <= ALLOWED, importers - ALLOWED
+
+
+def test_the_api_builds_and_exports_solids(tmp_path: Path) -> None:
+    solid = cad.cube([10, 10, 5]) - cad.cylinder(d=4, h=20, center=True, fn=16)
+    plate = cad.linear_extrude(cad.square([4, 2], center=True), height=1).translate([20, 0, 0])
+    points, faces = (solid | plate).mesh()
+    assert len(points) > 8 and len(faces) > 12
+    target = tmp_path / "plate.stl"
+    cad.export(solid, str(target))
+    assert target.stat().st_size > 0
+
+
+def test_every_name_in_all_exists() -> None:
+    assert all(hasattr(cad, name) for name in cad.__all__)
+
+
+def test_an_unknown_backend_is_an_error() -> None:
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import cadder.cad"],
+        env={"CADDER_BACKEND": "nonsense", "PATH": ""},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "Unknown CADDER_BACKEND" in result.stderr
+
+
+def test_the_default_backend_is_pythonscad(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cad.BACKEND == "pythonscad"

@@ -17,7 +17,7 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   comments (center, color, modeled, leveling, aluminum, millimeter, catalog...).
 - PEP 8, enforced by `ruff format` and `ruff check` (config in `pyproject.toml`; line length 119).
 - No star imports (`from x import *`): import names explicitly
-  (`from pythonscad import cube, cylinder`). The one exception is a package `__init__`
+  (`from cadder.cad import cube, cylinder`). The one exception is a package `__init__`
   republishing another package's whole public API, marked `# noqa: F403` with the reason.
   Enforced by ruff (F403, F405).
 - Don't parenthesize a returned tuple that fits on one line: `return x, y`, not
@@ -125,11 +125,12 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - Use `collections.abc` for generic collection types over deprecated `typing` types.
 - Prefer structural typing (duck typing) such as `Protocol`s over strict inheritance,
   unless inheritance also serves other purposes beyond type adherence (such as code reuse).
-- `pythonscad` ships no type information: cadder ships a stub-only package (PEP 561),
-  `pythonscad-stubs` (`src/pythonscad-stubs/__init__.pyi`), which mypy finds wherever cadder is
-  installed, including the `Solid` type. `Solid` exists only in the stub, so import it under
-  `if TYPE_CHECKING:` (annotations are lazy in Python 3.14). Extend the stub, in cadder, when
-  using a new PythonSCAD function or method.
+- Geometry comes from `cadder.cad`, never from a geometry library (ruff's TID251 bans
+  `pythonscad`; the backend module `cadder.cad._pythonscad` is the one importer). `Solid` is
+  importable from `cadder.cad`; under `if TYPE_CHECKING:` it costs nothing (annotations are lazy
+  in Python 3.14). `pythonscad` ships no type information: cadder ships a stub-only package
+  (PEP 561), `pythonscad-stubs` (`src/pythonscad-stubs/__init__.pyi`), which mypy finds wherever
+  cadder is installed. Extend the stub, and `cadder.cad`, when using a new function or method.
 
 ## 4. Comments and docblocks
 
@@ -146,7 +147,8 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 ## 5. CAD conventions (PythonSCAD)
 
 A project's CAD is a Python package built on the [PythonSCAD](https://pythonscad.org)
-`pythonscad` module (OpenSCAD's geometry engine with a native Python API) and on cadder. The
+`pythonscad` module (OpenSCAD's geometry engine with a native Python API), reached through
+`cadder.cad` (geometry-backend RFC: [`docs/rfc/geometry-backend.md`](docs/rfc/geometry-backend.md)), and on cadder. The
 building blocks are in [`README.md`](README.md).
 
 - **Where code goes:** anything another CAD project could use as is (a helper, a part or

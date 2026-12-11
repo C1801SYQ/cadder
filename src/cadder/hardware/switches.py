@@ -22,14 +22,13 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cube, cylinder
-
+from cadder.cad import cube, cylinder
 from cadder.component import HandleSet
 from cadder.handles import FLIP, Handle
 from cadder.hardware.model import Hardware
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)

@@ -13,8 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
-
+    from cadder.cad import Solid
     from cadder.part import Part
 
 Box = tuple[list[float], list[float]]

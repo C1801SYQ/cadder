@@ -12,12 +12,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pythonscad import circle, cube, linear_extrude, osimport, square
-
+from cadder.cad import circle, cube, linear_extrude, osimport, square
 from cadder.types import Axis, Vec3
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: Facets for round features (OpenSCAD ``$fn``) in rendered output. ``CADDER_FN`` lowers it
 #: for the FEM meshes (64-facet holes make the mesher choke).

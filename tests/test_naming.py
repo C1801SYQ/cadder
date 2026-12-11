@@ -5,9 +5,9 @@ import io
 
 import pytest
 from demo.project import PROJECT
-from pythonscad import cube
 
 from cadder.bom import COLUMNS, BomError, bom, bom_csv
+from cadder.cad import cube
 from cadder.hardware import B608, Gt2Belt, HexNut, Nema17, ServoFt90m, SocketHeadScrew, TNut, VSlot, Washer
 from cadder.naming import BomInfo, ascii_name, check_ipn, humanize, join, num, num_up, slug
 from cadder.part import Part, PartKind, PurchasedPart

@@ -4,10 +4,10 @@ import json
 
 import pytest
 from demo.project import PROJECT
-from pythonscad import cube, export
 from typer.testing import CliRunner
 
 from beams import H, L, W
+from cadder.cad import cube, export
 from cadder.cli import make_app
 from cadder.fem import quick, runner
 from cadder.fem.evaluate import Status

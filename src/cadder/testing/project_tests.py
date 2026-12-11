@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from pythonscad import union
 
 from cadder.assembly import Assembly, AssemblyCheck, BondedCheck
 from cadder.assembly.bonded import covering_checks
 from cadder.bom import bom
+from cadder.cad import union
 from cadder.layout import pack
 from cadder.part import MaterialPart, Part
 from cadder.project import Project
@@ -32,7 +32,7 @@ from cadder.testing.code_rules import shadowing_offenders
 from cadder.testing.plugin import PROJECT_KEY
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 def _regions(part: MaterialPart | BondedCheck) -> Iterator[tuple[str, Region]]:

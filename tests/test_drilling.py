@@ -4,8 +4,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import replace
 
 import pytest
-from pythonscad import cube
 
+from cadder.cad import cube
 from cadder.drawing import SvgDrawing
 from cadder.drilling import SIDE_UNDER, DrilledBoard, DrillingSheets, Hole
 from cadder.testing import contains, volume

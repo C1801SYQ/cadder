@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
-from pythonscad import cube, cylinder
 
+from cadder.cad import cube, cylinder
 from cadder.geometry import FN_HOLE
 from cadder.types import Vec3
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 _AXES: dict[Vec3, tuple[float, float, float]] = {
     (1.0, 0.0, 0.0): (0, 90, 0),

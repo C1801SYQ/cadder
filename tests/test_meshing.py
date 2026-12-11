@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from pythonscad import cube, cylinder, export
 
 import cadder.fem.mesh
+from cadder.cad import cube, cylinder, export
 from cadder.fem.mesh import (
     ATTEMPTS,
     GMSH,
@@ -25,7 +25,7 @@ from cadder.testing.plugin import needs_solvers
 from test_fem import H, L, W, beam_part, expected_tip
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 WIDTH, WALL_Y, PLATE = 20.0, 12.0, 4.0
 #: The radius and facet count of a tangent cove that gmsh fails on (one of each three it is

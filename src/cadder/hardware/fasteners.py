@@ -9,15 +9,14 @@ its ``head`` handle mates with ``aligned=True``.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cube, cylinder
-
+from cadder.cad import cube, cylinder
 from cadder.component import HandleSet
 from cadder.geometry import cos_deg
 from cadder.hardware.model import DOWN, UP, Hardware, axial_handle, end_faces
 from cadder.naming import join, num
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)

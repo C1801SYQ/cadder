@@ -5,9 +5,8 @@ template, and the block glued on the plate checked as one (a bonded check)."""
 from collections.abc import Iterator
 from functools import cache
 
-from pythonscad import cube
-
 from cadder.assembly import Assembly, AssemblyBuilder, Bond, BondedCheck, Member
+from cadder.cad import cube
 from cadder.drilling import DrilledBoard, Hole
 from cadder.freecad import Body, Component, FreeCadAssembly, Joint
 from cadder.handles import Handle, face_handle, handle

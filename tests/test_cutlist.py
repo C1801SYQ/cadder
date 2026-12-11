@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 from demo.project import FLOOR, LEG, PLATE, PROJECT
-from pythonscad import cube
 from typer.testing import CliRunner
 
 from cadder.assembly import Assembly, AssemblyBuilder, AssemblyModel
 from cadder.bom import COLUMNS, bom, bom_csv, bom_text
+from cadder.cad import cube
 from cadder.cli import make_app
 from cadder.cutlist import cut_list, cut_list_csv, cut_list_text
 from cadder.hardware import AngleBar

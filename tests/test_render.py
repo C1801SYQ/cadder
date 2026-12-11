@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 
 from demo.project import PROJECT
-from pythonscad import color, cube, linear_extrude
 from typer.testing import CliRunner
 
+from cadder.cad import color, cube, linear_extrude
 from cadder.cli import make_app
 from cadder.geometry import load_sketch
 from cadder.hardware.vslot import SKETCH_DIR

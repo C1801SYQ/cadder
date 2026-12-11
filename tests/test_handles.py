@@ -1,8 +1,8 @@
 """Handles: the helpers agree with plain transforms; compatibility and mating."""
 
 import pytest
-from pythonscad import cube, cylinder
 
+from cadder.cad import cube, cylinder
 from cadder.handles import (
     Handle,
     face_handle,

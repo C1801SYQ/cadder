@@ -15,8 +15,7 @@ faces meet when it has turned 180°.
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from pythonscad import cylinder
-
+from cadder.cad import cylinder
 from cadder.component import HandleSet
 from cadder.geometry import box
 from cadder.handles import Handle, face_handle
@@ -25,7 +24,7 @@ from cadder.naming import num, slug
 from cadder.part import PartKind
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: Facets of the knuckle.
 KNUCKLE_FN = 32

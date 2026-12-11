@@ -8,15 +8,14 @@ flange's front face, the body along -y (toward the wires).
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import circle, cube, cylinder, hull, linear_extrude, polygon, square, union
-
+from cadder.cad import circle, cube, cylinder, hull, linear_extrude, polygon, square, union
 from cadder.component import HandleSet
 from cadder.geometry import box
 from cadder.handles import Handle, face_handle
 from cadder.hardware.model import Hardware
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)

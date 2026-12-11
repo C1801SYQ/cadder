@@ -1,0 +1,253 @@
+# RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
+
+Status: **draft, refined; phase 1 done** (2026-12-11). Scope decisions are below; phases in §6.
+
+**Decisions so far** (all but the build-time budget, §8)
+
+1. **PythonSCAD is replaced.** Both backends coexist only while projects migrate; then the
+   PythonSCAD backend, the app-based renders, `cadder csg` and `preview.py` go.
+2. **Projects use the `cadder.cad` facade** (§4.1), with `.native` as an escape hatch to
+   build123d. New parts may use it once the migration is done.
+3. **STEP covers parts and assemblies** (names, colours, placements, shared shapes).
+4. **FEM from the B-rep is in this plan** (phase 6): gmsh meshes the exact geometry, bonded
+   checks get conforming meshes. Results change for every project, so it is scheduled after
+   the backend is the default, in steps that can be reviewed separately.
+5. **`fn=` warns immediately** (a `DeprecationWarning` on every use, on either backend) so
+   projects clean it up during migration; it is still accepted, and ignored on OCCT. Removed
+   once projects have migrated.
+6. **The studio is the only preview.** `cadder csg` and `preview.py` go with PythonSCAD; no
+   viewer launcher.
+7. **Parity tolerances are per part class**, documented with the tests: tight for flat and
+   boxy parts (volume ±0.1 %), looser for round-heavy hardware, where exact circles differ
+   from 64-gons by design.
+8. **Migration order:** the fixture project proves the backend; plotzker (cadder's first
+   project) migrates first; the owner accepts its FEM re-baseline.
+
+## 1. Goal
+
+cadder builds every solid with PythonSCAD (OpenSCAD's CSG engine: meshes, no exact surfaces).
+We want a backend built on another existing library that:
+
+- supports everything cadder and its projects use today (§2), and
+- **exports STEP**, which a mesh kernel can't do properly: STEP needs a B-rep (exact faces,
+  edges, cylinders), so the realistic candidates are OpenCASCADE-based.
+
+## 2. What cadder uses PythonSCAD for today
+
+The surface is small, and `src/pythonscad-stubs/__init__.pyi` already lists it.
+
+| Use | API | Where |
+|-----|-----|-------|
+| 3D primitives | `cube(size, center)`, `cylinder(h, d/r, d1/d2, center, fn)`, `sphere` | everywhere (hardware, regions, geometry, projects) |
+| 2D primitives | `square`, `circle`, `polygon` | geometry (teardrops), hardware |
+| 2D → 3D | `linear_extrude(height, center)` | teardrops, hardware, sketches |
+| 2D import | `osimport(svg, fn)` | `geometry.load_sketch` (SVG and solved CPSK) |
+| Booleans | `\|`, `-`, `&`, `union` | everywhere |
+| Hull | `hull(...)` | 2D in `hardware/electrical.py`; 3D, but prismatic, in `motors.py`, `linear_motion.py` |
+| 2D offset | `.offset(delta, chamfer)` | `hardware/motors.py` |
+| Transforms | `.translate`, `.rotate` (OpenSCAD XYZ Euler), `.mirror`, `.align(4×4)` | everywhere; `.align` carries handles, print poses and mirror images (det −1 matrices) |
+| Colour | `.color(...)`, per-face colours that survive booleans | assemblies, studio, FreeCAD export |
+| Tessellation | `.mesh()`, `.mesh(color=True, triangulate=True)` | studio, diff, cut list, FreeCAD export |
+| Export | `export(solid, "x.stl")` | STL export, FEM, diff snapshots, FreeCAD export |
+| CSG text | `str(solid)` → OpenSCAD CSG | `cadder render` and `cadder csg` (the PythonSCAD app renders it) |
+| Facets | `fn=` on every round thing; `CADDER_FN` lowers it for FEM | geometry, hardware, projects |
+
+Things built *around* the mesh kernel that a B-rep backend changes:
+
+- **Renders** go through the signed PythonSCAD app via a CSG file (it can't load numpy/planegcs).
+- **FEM** starts from STLs, then fights them: sliver cleaning and needle collapse
+  (`fem/stl.py`, manifold3d), tetwild fallback; and C12 ties bonded parts with `*TIE` *because*
+  "cadder has only STLs, not the B-rep geometry a conforming mesh across parts would need".
+- **FreeCAD assemblies** are built from STL meshes, not solids.
+- **Projects** call `pythonscad` directly in their part builders (CODING_STANDARDS §5), so any
+  backend change reaches every project.
+
+## 3. Candidate libraries
+
+| Library | Kernel | STEP | Python 3.14 | Fit |
+|---------|--------|------|-------------|-----|
+| **build123d** 0.14 | OpenCASCADE (OCP 8.0) | read/write, with names, colours, assemblies | yes: `cadquery-ocp-novtk` 8.0 has cp314 macOS arm64 wheels; the `novtk` build doesn't clash with cadder's own `vtk` | **Recommended.** Pip-installable, Apache-2.0, Pythonic algebra API (`+ - &`, `Pos`, `Rot`, `Location`), SVG import (`import_svg`), 2D offset, 2D hull, fillets and chamfers |
+| CadQuery 2.8 | OpenCASCADE (OCP 7.9) | yes | doubtful: pins `cadquery-ocp<8.0` | Same kernel; fluent/selector API is further from cadder's style |
+| Raw OCP | OpenCASCADE | yes | yes | Everything by hand; use it only under build123d where build123d lacks something (XCAF colours, boolean history) |
+| FreeCAD `Part` | OpenCASCADE | yes | n/a (FreeCAD's own Python) | Not pip-installable; cadder already only shells out to `freecadcmd` |
+| manifold3d, trimesh | mesh | no | yes | Fails the STEP requirement (manifold3d stays for mesh repair) |
+
+**Stopgap, not a backend:** keep PythonSCAD and write a *faceted* STEP (sew the STL triangles into
+a shell with OCP). Formally STEP, but every face is triangles: fine for viewing and
+printing, useless for anyone editing it in CAD. Worth doing only if STEP is needed before
+the real backend is ready.
+
+## 4. Shape of the change
+
+### 4.1 A cadder-owned geometry API in front of the backend (recommended)
+
+`cadder.cad`: the functions and `Solid` class of today's stub file, with today's OpenSCAD
+semantics (names, `center=`, `d=`/`r=`, XYZ Euler `rotate`, `.align(matrix)`), implemented by a
+backend chosen per project (`[tool.cadder] backend = "pythonscad" | "occt"`, overridable by
+`CADDER_BACKEND`).
+
+- A project migrates by changing `from pythonscad import …` to `from cadder.cad import …`;
+  its geometry code stays as it is.
+- Both backends run the same test suite during the migration, so parity is measured, not assumed.
+- `Solid.native` is the escape hatch to the backend's own object (build123d fillets and edge
+  selectors). Code that uses it is OCCT-only; that is acceptable once OCCT is the default.
+- ruff `TID251` bans `pythonscad`/`build123d` imports outside `cadder.cad._backends`, as it
+  already bans project imports (C1).
+
+**Alternative:** no facade; projects write build123d directly. More power (fillets, selectors,
+sketches with constraints), but a big-bang rewrite of every project's parts, and no side-by-side
+comparison. It could still be the long-term direction *after* the facade migration.
+
+### 4.2 Mapping and the semantic gaps
+
+| Today | OCCT backend | Gap / decision |
+|-------|--------------|----------------|
+| `cube`, `cylinder` (incl. cones), `sphere` | `Box`, `Cylinder`, `Cone`, `Sphere` + alignment | `center=` → `Align`; easy |
+| `square`, `circle`, `polygon`, `linear_extrude` | `Rectangle`, `Circle`, `Polygon`, `extrude` | check that `twist`/`scale` are unused |
+| `fn=` | **ignored for geometry**: circles are exact | Holes change size slightly (no inscribed polygon): renders, diff and FEM results shift once. `fn` stays accepted. Tessellation is set by a tolerance (`CADDER_MESH_TOL`), which replaces `CADDER_FN` |
+| `hull` | 2D: `make_hull`; 3D: none in OCCT | Support 2D exactly; rewrite the two prismatic 3D hulls as 2D hull + extrude; 3D hull of arbitrary solids is unsupported (or a faceted fallback) |
+| `.offset(delta, chamfer / r)` | `offset` 2D (`Kind.ARC`/`INTERSECTION`) | `chamfer=True` needs its own implementation |
+| `.translate/.rotate/.mirror/.scale` | `Location`, `mirror`, `scale` | rotate order must match OpenSCAD (X then Y then Z, extrinsic) |
+| `.align(refmat, objmat)` | `Location` from a 4×4 | det −1 (mirror images): an OCCT `gp_Trsf` mirror, not a `Location`; test it |
+| booleans | `fuse` / `cut` / `common` | OCCT is stricter on coplanar/tangent faces; keep the `EPS` overlap habit; fuzzy booleans as a fallback |
+| `.color()`, per-face colours after booleans | shape colour; faces' colours through boolean **history** (`Modified`/`Generated`) | **Biggest unknown.** PythonSCAD tracks face colours through CSG; build123d doesn't. Needed by studio and FreeCAD export |
+| `.mesh(color=…)` | `tessellate(tolerance)` | deterministic output needed for the diff |
+| `osimport(svg)` | `import_svg` | SVG conventions (y flip, evenodd holes, units) must match `load_sketch`; CPSK could later go to exact wires directly instead of through SVG |
+| `export(stl)` | `export_stl` | — |
+| *(new)* | `export_step` | parts: one solid; assemblies: XCAF tree with names, colours, placements, shared shapes for repeated hardware |
+| `str(solid)` (CSG) | none | renders move off the PythonSCAD app (§5) |
+| `.size`, `.position` | bounding box | — |
+
+## 5. What changes downstream
+
+- **`cadder step [NAMES]`** (new): STEP of parts (`print_solid()` or the model frame) and of
+  assemblies (the tree from `AssemblyModel`, one shape per distinct part, placed by location).
+- **Renders:** with VTK offscreen on the tessellation (`fem/viz_render.py` already renders with
+  VTK; VTK moves from the `fem` extra to a `render` extra or core). This also removes the
+  dependency on the PythonSCAD app and the CSG round trip. `cadder csg` and the project's
+  `preview.py` are PythonSCAD-only; the OCCT equivalent is the studio, or `ocp_vscode` as an
+  option.
+- **Studio, diff, cut list:** unchanged in principle (they use `.mesh()`); check that
+  tessellation is deterministic and fast enough.
+- **FreeCAD export:** components as STEP solids instead of STL meshes: real B-rep in the FCStd.
+- **FEM (separate phase, own decision):** gmsh meshes the B-rep directly (its OCC kernel), so
+  no STL cleaning or slivers, exact curved surfaces, and **conforming meshes for bonded checks**
+  (revisit C12's `*TIE`). Verdict hashes and results change; every project re-checks its parts.
+- **Docs and decisions:** C2 ("PythonSCAD stays the only 3D source") changes; a new decision for
+  the backend; CODING_STANDARDS §5 and §6, README, the `cadder-project` skill.
+
+## 6. Phases
+
+0. **Spike (a few days, throw-away branch).** build123d in cadder's 3.14 venv; port the fixture
+   project and a few hardware classes (a screw, the NEMA17 with its chamfered offset, a V-slot
+   profile from SVG); measure build time against PythonSCAD on a large assembly; write STEP and
+   open it in FreeCAD; try face colours through a boolean. **Go / no-go** on performance and
+   colours.
+1. **Facade on PythonSCAD, no behaviour change (done).** `cadder.cad` wraps `pythonscad`; cadder's own
+   code imports only from it; the stub file becomes real types; the lint ban. Projects can
+   switch imports at their own pace.
+2. **OCCT backend** behind the facade. Parity tests run on both backends: volume, bounding
+   box, and a mesh distance between the two results for each fixture part and hardware class.
+3. **STEP export** (`cadder step`), parts then assemblies; tests read the file back with OCP
+   (valid solids, names, colours, instance count).
+4. **Consumers on the OCCT backend:** VTK renders, studio, diff, cut list, FreeCAD export.
+5. **Switch the default** to OCCT; migrate projects (imports, any 3D hull, `fn` assumptions);
+   deprecate, then remove the PythonSCAD backend.
+6. **FEM from B-rep.** In steps, each with its own tests and a before/after table of verdicts:
+   a. Export the analysis geometry as STEP/BREP; mesh it with gmsh's OCC kernel (tet mesh,
+      size fields, no STL cleaning); keep the STL path behind a switch until verdicts agree.
+   b. Re-baseline: run every project's FEM checks on both paths, explain each verdict that
+      moves (exact circles, finer curved surfaces), and let the owner accept the new
+      baselines (C6: no limit or load changes to make a part pass).
+   c. Bonded checks: mesh the members in one gmsh model with shared interface faces
+      (conforming mesh) instead of `*TIE`; revisit C12.
+   d. Remove `fem/stl.py` cleaning, the tetwild fallback and `CADDER_FN` for FEM once unused.
+
+## 7. Risks
+
+- **Performance:** OCCT booleans are much slower than Manifold (which PythonSCAD uses). Parts
+  with many holes and the studio's rebuild-on-parameter-change are where this hurts. Mitigations:
+  parts already cache their solid; hardware is built once and *instanced* (OCCT shares shapes
+  between locations); no booleans between parts (C4). Measure in phase 0.
+- **Boolean robustness** on coplanar and tangent faces differs from Manifold's.
+- **Colour tracking** through booleans (§4.2).
+- **FEM scope:** phase 6 changes verdicts for every project at once; hence the dual path and
+  the explicit re-baseline step. Meshing exact geometry can also fail differently (tangent or
+  tiny faces), so allow time for gmsh settings.
+- **Exact circles change results:** a one-time shift in hole sizes, diff, FEM; it should be
+  called out, not hidden.
+- **Dependency weight:** OCP wheels are around 100 MB; they track Python releases with some
+  delay (3.14 is covered today).
+
+## 8. Open questions
+
+1. What build-time budget is acceptable (a part, an assembly, a studio rebuild)? Set after the
+   phase 0 measurement.
+
+## 9. Phase 0 spike results (2026-12-11)
+
+Code: [`geometry-backend-spike/`](geometry-backend-spike/) (throw-away: `occt_cad.py` is a ~200-line
+facade on build123d 0.14 / OCP 8.0 on Python 3.14, macOS arm64; `bench_*.py`, `t*.py` the
+checks). Not wired into cadder; nothing else in the repo changed.
+
+**Verdict: go.** No blocker found; the unknowns that worried most turned out workable.
+
+| Check | Result |
+|-------|--------|
+| Install on 3.14 | `build123d` + `cadquery-ocp-novtk` wheels install and run |
+| OpenSCAD semantics | `rotate([90,0,0])`, `rotate([0,90,0])`, `center=`, mirror (`align` with a det −1 matrix: valid, volume kept) match PythonSCAD |
+| 2D `offset(delta, chamfer=True)` | Area matches OpenSCAD's to 1e-8 (offset `INTERSECTION` + `chamfer_2d` by `delta·(2−√2)`; right-angle corners only so far) |
+| 2D hull | not exercised (the 3D hulls are prismatic; `make_hull` exists) |
+| SVG import (`vslot_2020.svg`) | `import_svg` gives one face with one hole, 20×20 mm, origin at the bottom-left, as `load_sketch` promises. Extruded 100 mm: volume 16 101.6 vs PythonSCAD's 16 113.2 mm³ (0.07 %: the polygon approximation of the arcs) |
+| Face colours through booleans | **Works** with the boolean's history (`Modified`/`IsDeleted`): a red box cut by a blue cylinder keeps 6 red faces and a blue bore; unions keep each side's colours. Costs a hash lookup per face per boolean |
+| STEP, parts | valid, colours per face: build123d's own `color` is a Python attribute on a wrapper and is **not** exported per face; writing through OCP's XCAF (`ColorTool.SetColor` on each face, `STEPCAFControl_Writer`) gives one `STYLED_ITEM` per face with the right colours |
+| STEP, assemblies | labels, per-solid colours and the volume survive a round trip; a shape placed five times is **one** `MANIFOLD_SOLID_BREP` with five placements (instancing kept); cylinders are real `CYLINDRICAL_SURFACE`s |
+| gmsh on the STEP | gmsh's OCC kernel meshes the exported file directly (plate with a bore: 1080 tets in 0.03 s): no STL, no cleaning step |
+
+**Speed** (build + tessellate; PythonSCAD at `fn=64`, OCCT exact, tolerance 0.05 mm, so OCCT
+makes more triangles: 151 k vs 47 k for the same assembly):
+
+| Workload | PythonSCAD | OCCT (facade) |
+|----------|-----------|---------------|
+| NEMA17 body, holes, boss, shaft, colours | 0.012 s | 0.14 s |
+| 100 mm plate, 64 holes | 0.10 s | 0.18 s |
+| 200 mm plate, 256 holes | 0.42 s | 1.5 s |
+| 20 teardrop holes | 0.02 s | 0.20 s |
+| 300 screws + motor, every instance rebuilt | 0.03 s | 0.66 s |
+| the same, a shape meshed once and instanced | n/a | 0.004 s |
+
+Typically 2–10× slower, all well under 2 s; instancing removes the assembly cost. The
+first facade version was 50–400× slower (64 holes: 8.7 s; 256: 159 s) from two mistakes the
+final version avoids, and they go into the design rules:
+
+1. **Boolean with all tools at once** (`cut(*holes)` as one operation, with the history of the
+   whole operation), never one boolean per tool: sequential cuts are quadratic.
+2. **Tessellate the whole shape once** (`BRepMesh_IncrementalMesh`, then read each face's
+   triangulation), not face by face through build123d's `Face.tessellate` (10–40× slower).
+
+**Not covered by the spike:** a real project's assembly; the studio, diff and FreeCAD export on
+the new meshes; CPSK sketches; a `hull` of 2D shapes; boolean failures on coplanar and
+tangent faces in real parts (the `EPS` overlap habit should carry over, unmeasured);
+conforming bonded meshes; reading colours back from STEP in FreeCAD.
+
+**Notes for the implementation:**
+- OCP 8 renamed collection types (`OCP.collections.List_TopoDS_Shape`) and some methods
+  (no `HasErrors`); pin `cadquery-ocp-novtk` and wrap the boolean in one module.
+- Face identity for colours is `hash(face.wrapped)` (changes with a face's location, so
+  transforms must remap it); production should keep colours on the wrapper, keyed by
+  `TShape` + location, and drop entries for deleted faces.
+- Build-time budget (§8, question 1): proposed **under 2 s for a part, under 10 s for an
+  assembly, and a studio rebuild no slower than today's feel**; to be confirmed on a real
+  project in phase 2.
+
+## 10. Phase 1: done
+
+`cadder.cad` (`src/cadder/cad/`) re-exports the geometry API; `cadder.cad._pythonscad` is the one
+module that imports `pythonscad` (plus `diff/snapshot.py`, which runs old revisions of a project
+in a subprocess). cadder's modules, tests and the project template import from `cadder.cad`;
+ruff's TID251 bans `pythonscad` elsewhere (the project template gets the same ban, except
+`preview.py`, which runs inside the PythonSCAD app). `$CADDER_BACKEND` selects the backend;
+`pythonscad` is the only value. `Solid` is a real class at run time now (`type(cube(...))`),
+so it can be imported without `TYPE_CHECKING`. `tests/test_cad.py` checks the import rule, the
+API and the backend switch. Left for phase 2: the facade's API is still exactly PythonSCAD's;
+the stub file moves into `cadder.cad` as its real typing when the second backend lands.

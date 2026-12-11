@@ -6,8 +6,7 @@ Vendor table values and measurements. Dimensions in mm.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cube, cylinder, hull, linear_extrude, polygon
-
+from cadder.cad import cube, cylinder, hull, linear_extrude, polygon
 from cadder.component import HandleSet
 from cadder.geometry import EPS
 from cadder.handles import Handle, face_handle
@@ -15,7 +14,7 @@ from cadder.hardware.model import DOWN, UP, Hardware
 from cadder.naming import num, num_up
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,7 @@ from cadder.regions import Cylinder, Region
 from cadder.types import Axes, Frame, Matrix, Vec3
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: Safety factor on strength when a part doesn't state one: deliberately large while the
 #: material values are assumed.

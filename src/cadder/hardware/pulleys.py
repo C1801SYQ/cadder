@@ -8,8 +8,7 @@ door). The rope leaves along the swivel axis, away from the mount, offset by the
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cylinder
-
+from cadder.cad import cylinder
 from cadder.component import HandleSet
 from cadder.geometry import box
 from cadder.handles import Handle, face_handle
@@ -17,7 +16,7 @@ from cadder.hardware.model import UP, Hardware
 from cadder.naming import num
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: Facets of the round parts.
 PULLEY_FN = 32
