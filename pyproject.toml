@@ -25,6 +25,7 @@ module-name = ["cadder", "cpsk_core", "pythonscad-stubs"]
 
 [project.optional-dependencies]
 diff = ["manifold3d>=3.0"]
+occt = ["build123d>=0.14", "cadquery-ocp-novtk>=8.0", "manifold3d>=3.0"]  # the OpenCASCADE geometry backend (CADDER_BACKEND=occt)
 # cadder.fem: the mesher, the picture renderer and the installer of CalculiX (``cadder fem-setup``)
 fem = ["gmsh>=4.15", "manifold3d>=3.0", "py-rattler>=0.29", "pytetwild>=0.4.2", "vtk>=9.7"]
 photo = ["opencv-python-headless>=4.10", "pillow>=11", "pillow-heif>=0.20"]  # cadder.photo
@@ -61,6 +62,7 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 119
+extend-exclude = ["docs/rfc/geometry-backend-spike"]  # throw-away spike code, kept as a record
 target-version = "py314"
 src = ["src", "tests", "freecad-addon/CPSK"]
 # cpsk_core runs in FreeCAD's Python too (plan D1): keep it to Python 3.11 syntax
@@ -98,14 +100,14 @@ ignore_errors = true
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["manifold3d", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
+module = ["manifold3d", "OCP.*", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
 ignore_missing_imports = true
 
 # deptry (`make check`): every import is a declared dependency, every dependency is imported
 [tool.deptry]
 known_first_party = ["cadder", "cpsk_core", "cpsk_freecad"]
 # run in FreeCAD's own Python (its modules, and lxml it ships), not in this environment
-extend_exclude = ["freecad-addon", "src/cadder/freecad/cadder_fcstd_build\\.py"]
+extend_exclude = ["freecad-addon", "docs/rfc/geometry-backend-spike", "src/cadder/freecad/cadder_fcstd_build\\.py"]
 
 [tool.deptry.per_rule_ignores]
 # gmsh: run as a subprocess (``python -c "import gmsh"``, cadder.tools.gmsh_command); pytetwild: its

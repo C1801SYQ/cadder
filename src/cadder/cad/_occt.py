@@ -1,0 +1,745 @@
+"""The OpenCASCADE backend: exact (B-rep) solids built with build123d, with PythonSCAD's semantics.
+
+A :class:`Solid` is a build123d shape (3D solids, or 2D faces in the XY plane) plus the color of
+each of its faces. Booleans run as one OpenCASCADE operation with all their tools, and keep the
+colors through the operation's history (a face the operation splits keeps its color; a face
+a tool makes takes the tool's), as PythonSCAD does. ``fn=`` is accepted and ignored: circles are
+exact here, and the tessellation tolerance (``CADDER_MESH_TOL``) says how finely
+:meth:`Solid.mesh` and STL export cut them.
+
+Known differences from the PythonSCAD backend (``docs/rfc/geometry-backend.md``): round holes
+are exact instead of 64-gons, so volumes and meshes differ slightly; ``hull`` of 3D solids is
+faceted (the convex hull of their meshes); ``linear_extrude`` has no twist or scale.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+import os
+import tempfile
+import warnings
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from build123d import Color, Compound, Face, Shape, Shell, Wire
+from build123d import Solid as BSolid
+from numpy.typing import NDArray
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo, BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+from OCP.BRepTools import BRepTools_WireExplorer
+from OCP.collections import List_TopoDS_Shape
+from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.gp import gp_Trsf, gp_Vec
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.TopAbs import TopAbs_Orientation
+from OCP.TopLoc import TopLoc_Location
+
+#: Linear tolerance (mm) of the triangulation behind :meth:`Solid.mesh` and the STL export
+MESH_TOLERANCE = float(os.environ.get("CADDER_MESH_TOL", "0.01"))
+#: Angular tolerance (radians) of the same
+MESH_ANGLE = 0.2
+#: Tolerance (mm) of the 2D outlines :meth:`Solid.mesh` returns for a sketch
+OUTLINE_TOLERANCE = 0.0005
+
+RGBA = tuple[float, float, float, float]
+Vec = Sequence[float]
+
+#: What PythonSCAD paints faces nobody colored, when others in the same object are
+UNCOLORED: RGBA = (0.9764705896377563, 0.843137264251709, 0.1725490242242813, 1.0)
+
+__all__ = [
+    "Solid",
+    "circle",
+    "cube",
+    "cylinder",
+    "export",
+    "hull",
+    "linear_extrude",
+    "mirror",
+    "multmatrix",
+    "osimport",
+    "paint",
+    "polygon",
+    "rotate_extrude",
+    "sphere",
+    "square",
+    "translate",
+    "union",
+]
+
+
+#: ``fn`` up to this builds the regular polygon (a hex nut is ``fn=6``); more is a facet count
+POLYGON_FN_MAX = 8
+
+
+def _polygon_fn(fn: int | None) -> int | None:
+    """The side count when ``fn`` asks for a polygon; otherwise warn that ``fn`` is deprecated
+    (circles are exact here) and return ``None``."""
+    if fn is None:
+        return None
+    if fn <= POLYGON_FN_MAX:
+        return fn
+    warnings.warn(
+        "fn= above 8 is ignored by the OCCT backend (circles are exact) and is deprecated",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return None
+
+
+def _regular_polygon(radius: float, sides: int) -> Face:
+    """A regular polygon with its first corner on +x, as OpenSCAD makes a circle of ``fn`` facets."""
+    corners = [
+        (radius * math.cos(2 * math.pi * i / sides), radius * math.sin(2 * math.pi * i / sides), 0.0)
+        for i in range(sides)
+    ]
+    return _upward(Face(Wire.make_polygon(corners, close=True)))
+
+
+def _key(face: Shape) -> int:
+    """What identifies a face in a color table: its shape and location (not its orientation)."""
+    return hash(face.wrapped)
+
+
+def parse_color(value: str | Sequence[float], alpha: float | None = None) -> RGBA:
+    """An RGBA color from a CSS name, ``#rgb``/``#rrggbb``, or a sequence of 3 or 4 floats (0 to 1)."""
+    if isinstance(value, str):
+        if value.startswith("#"):
+            digits = value[1:]
+            if len(digits) in (3, 4):
+                digits = "".join(c * 2 for c in digits)
+            channels = [int(digits[i : i + 2], 16) / 255 for i in range(0, len(digits), 2)]
+        else:
+            named = tuple(Color(value))
+            channels = list(named)
+        red, green, blue = channels[:3]
+        opacity = channels[3] if len(channels) > 3 else 1.0
+    else:
+        red, green, blue = (float(c) for c in value[:3])
+        opacity = float(value[3]) if len(value) > 3 else 1.0
+    return (red, green, blue, opacity if alpha is None else float(alpha))
+
+
+def _trsf(matrix: NDArray[np.float64]) -> gp_Trsf:
+    """An OpenCASCADE transformation from an orthogonal 4×4 matrix (a mirror image included)."""
+    transform = gp_Trsf()
+    transform.SetValues(*(float(v) for v in matrix[:3, :4].ravel()))
+    return transform
+
+
+class Solid:
+    """A 3D solid or a 2D sketch (faces in the XY plane), with the colors of its faces."""
+
+    __slots__ = ("_colors", "flat", "shape")
+
+    def __init__(self, shape: Shape, colors: dict[int, RGBA] | None = None, *, flat: bool = False) -> None:
+        self.shape = shape
+        self._colors: dict[int, RGBA] = colors if colors is not None else {}
+        self.flat = flat  #: a 2D sketch
+
+    # --- placement ----------------------------------------------------------------------------
+
+    def _moved(self, matrix: NDArray[np.float64]) -> Solid:
+        """This object transformed by a rigid (or mirroring) 4×4 matrix."""
+        det = float(np.linalg.det(matrix[:3, :3]))
+        if det > 0 and abs(det - 1) < 1e-9:
+            moved = self.shape.moved(_location(matrix))
+        else:  # a mirror image (or a scaling): the geometry is copied, a location can't hold it
+            moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, _trsf(matrix), True).Shape())
+        return Solid(moved, self._carry(moved), flat=self.flat)
+
+    def _carry(self, moved: Shape) -> dict[int, RGBA]:
+        """The face colors for ``moved``, a transformed copy of this shape (its faces in the same order)."""
+        if not self._colors:
+            return {}
+        return {
+            _key(new): self._colors[_key(old)]
+            for old, new in zip(self.shape.faces(), moved.faces(), strict=True)
+            if _key(old) in self._colors
+        }
+
+    def translate(self, v: Vec) -> Solid:
+        """Moved by the vector ``v`` (mm)."""
+        matrix = np.eye(4)
+        matrix[: len(v), 3] = v
+        return self._moved(matrix)
+
+    def rotate(self, v: Vec | float) -> Solid:
+        """Rotated about x, then y, then z (degrees: OpenSCAD's order), about the origin."""
+        x, y, z = (0.0, 0.0, float(v)) if isinstance(v, int | float) else (*map(float, v), 0.0, 0.0)[:3]
+        cx, sx = math.cos(math.radians(x)), math.sin(math.radians(x))
+        cy, sy = math.cos(math.radians(y)), math.sin(math.radians(y))
+        cz, sz = math.cos(math.radians(z)), math.sin(math.radians(z))
+        rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+        ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+        rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+        matrix = np.eye(4)
+        matrix[:3, :3] = rz @ ry @ rx
+        return self._moved(matrix)
+
+    def mirror(self, v: Vec) -> Solid:
+        """The mirror image through the plane through the origin with normal ``v``."""
+        normal = np.asarray(v, dtype=float)
+        normal = normal / np.linalg.norm(normal)
+        matrix = np.eye(4)
+        matrix[:3, :3] -= 2 * np.outer(normal, normal)
+        return self._moved(matrix)
+
+    def scale(self, v: Vec | float) -> Solid:
+        """Scaled about the origin (by one factor: a uniform scaling)."""
+        factors = [float(v)] * 3 if isinstance(v, int | float) else [float(f) for f in v]
+        if len(set(factors)) > 1:
+            raise NotImplementedError("the OCCT backend scales uniformly only")
+        transform = gp_Trsf()
+        transform.SetScale(_origin(), factors[0])
+        moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, transform, True).Shape())
+        return Solid(moved, self._carry(moved), flat=self.flat)
+
+    def align(
+        self,
+        refmat: Sequence[Sequence[float]],
+        objmat: Sequence[Sequence[float]] | None = None,
+        flip: bool = False,
+    ) -> Solid:
+        """Moved by the 4×4 matrix ``refmat`` (a handle: rotation and translation; a mirror image
+        is allowed)."""
+        if objmat is not None or flip:
+            raise NotImplementedError("align(objmat=..., flip=...) is not supported by the OCCT backend")
+        return self._moved(np.asarray(refmat, dtype=float))
+
+    # --- 2D ------------------------------------------------------------------------------------
+
+    def offset(self, r: float | None = None, delta: float | None = None, chamfer: bool = False) -> Solid:
+        """A 2D sketch grown by ``r`` (rounded corners) or by ``delta`` (sharp corners; with
+        ``chamfer`` they are cut at distance ``delta`` from the original corner)."""
+        if not self.flat:
+            raise ValueError("offset is for 2D sketches")
+        grown = []
+        for face in self.shape.faces():
+            if chamfer:
+                if delta is None:
+                    raise ValueError("chamfer needs delta")
+                grown.append(_chamfered_offset(face, delta))
+            else:
+                grown.append(_offset_face(face, r, delta))
+        return Solid(_compound(grown), flat=True)
+
+    # --- colors --------------------------------------------------------------------------------
+
+    def color(self, value: str | Sequence[float], alpha: float | None = None) -> Solid:
+        """This object with all its faces in one color (a CSS name, ``#rgb``, or floats)."""
+        rgba = parse_color(value, alpha)
+        return Solid(self.shape, {_key(f): rgba for f in self.shape.faces()}, flat=self.flat)
+
+    # --- operators -----------------------------------------------------------------------------
+
+    def __or__(self, other: Solid | Sequence[Solid]) -> Solid:
+        return _boolean(BRepAlgoAPI_Fuse, self, _many(other))
+
+    __add__ = __or__
+
+    def __sub__(self, other: Solid | Sequence[Solid]) -> Solid:
+        return _boolean(BRepAlgoAPI_Cut, self, _many(other))
+
+    def __and__(self, other: Solid | Sequence[Solid]) -> Solid:
+        result = self
+        for tool in _many(other):
+            result = _boolean(BRepAlgoAPI_Common, result, [tool])
+        return result
+
+    # --- output --------------------------------------------------------------------------------
+
+    def mesh(self, triangulate: bool = False, color: bool = False) -> Any:
+        """The surface as ``(points, faces)``; with ``color`` also ``(palette, face_colors)``, the
+        RGBA palette and each face's index in it (both empty when nothing is colored). A 2D sketch
+        gives its outlines: a list of point lists, outer ones counterclockwise, holes clockwise.
+
+        Faces are always triangles here, and vertices are shared between faces.
+        """
+        if self.flat:
+            return _outlines(self.shape)
+        points, triangles, owners = _triangulate(self.shape)
+        faces = [list(map(int, t)) for t in triangles]
+        if not color:
+            return [list(map(float, p)) for p in points], faces
+        palette: list[list[float]] = []
+        face_colors: list[int] = []
+        if self._colors:
+            index: dict[RGBA, int] = {}
+            face_list = self.shape.faces()
+            for owner in owners:
+                rgba = self._colors.get(_key(face_list[owner]), UNCOLORED)
+                if rgba not in index:
+                    index[rgba] = len(palette)
+                    palette.append(list(rgba))
+                face_colors.append(index[rgba])
+        return [list(map(float, p)) for p in points], faces, palette, face_colors
+
+    @property
+    def volume(self) -> float:
+        """The volume (mm³) of a 3D solid."""
+        return float(self.shape.volume)
+
+    def __repr__(self) -> str:
+        kind = "sketch" if self.flat else "solid"
+        return f"<occt {kind} with {len(self.shape.faces())} faces>"
+
+
+def _many(other: Solid | Sequence[Solid]) -> list[Solid]:
+    return [other] if isinstance(other, Solid) else list(other)
+
+
+def _origin() -> Any:
+    from OCP.gp import gp_Pnt
+
+    return gp_Pnt(0, 0, 0)
+
+
+def _location(matrix: NDArray[np.float64]) -> Any:
+    from build123d import Location
+
+    return Location(_trsf(matrix))
+
+
+def _compound(faces: Sequence[Shape]) -> Shape:
+    """One face as itself, several as a compound."""
+    return faces[0] if len(faces) == 1 else Compound(list(faces))
+
+
+# --- booleans -----------------------------------------------------------------------------------
+
+
+def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> Solid:
+    """``first`` combined with all ``tools`` in one operation, with the colors carried through its history."""
+    if not tools:
+        return first
+    flat = first.flat
+    algo = operation()
+    arguments, tool_list = List_TopoDS_Shape(), List_TopoDS_Shape()
+    arguments.Append(first.shape.wrapped)
+    for tool in tools:
+        tool_list.Append(tool.shape.wrapped)
+    algo.SetArguments(arguments)
+    algo.SetTools(tool_list)
+    algo.SetRunParallel(True)
+    algo.Build()
+    if not algo.IsDone():
+        raise RuntimeError(f"{operation.__name__} failed")
+    shape = Shape.cast(algo.Shape())
+    if flat:
+        return Solid(_unified_faces(shape), flat=True)
+    solids = shape.solids()
+    if len(solids) == 1:
+        shape = solids[0]
+    colors = _history_colors(algo, shape, [first, *tools]) if any(s._colors for s in (first, *tools)) else {}
+    return Solid(shape, colors)
+
+
+def _history_colors(algo: BRepAlgoAPI_BuilderAlgo, result: Shape, operands: list[Solid]) -> dict[int, RGBA]:
+    """The face colors of ``result``: each operand face's color goes to the faces it became."""
+    colors: dict[int, RGBA] = {}
+    for operand in operands:
+        table = operand._colors
+        for face in operand.shape.faces():
+            rgba = table.get(_key(face))
+            if rgba is None or algo.IsDeleted(face.wrapped):
+                continue
+            became = algo.Modified(face.wrapped)
+            if became.Size() == 0:
+                colors[_key(face)] = rgba  # untouched: the same face is in the result
+            for piece in became:
+                colors[hash(piece)] = rgba
+    return {key: rgba for key, rgba in colors.items() if key in {_key(f) for f in result.faces()}}
+
+
+def _unified_faces(shape: Shape) -> Shape:
+    """The faces of a 2D boolean result, with the pieces of one region merged."""
+    unify = ShapeUpgrade_UnifySameDomain(shape.wrapped, True, True, True)
+    unify.Build()
+    faces = Shape.cast(unify.Shape()).faces()
+    return _compound(list(faces))
+
+
+# --- primitives ---------------------------------------------------------------------------------
+
+
+def _size3(size: float | Vec) -> tuple[float, float, float]:
+    if isinstance(size, int | float):
+        return (float(size),) * 3
+    x, y, z = (float(v) for v in size)
+    return x, y, z
+
+
+def cube(size: float | Vec = 1, center: bool = False) -> Solid:
+    """A box with its corner at the origin (``center``: centered on it)."""
+    x, y, z = _size3(size)
+    box = Solid(BSolid.make_box(x, y, z))
+    return box.translate([-x / 2, -y / 2, -z / 2]) if center else box
+
+
+def cylinder(
+    h: float = 1,
+    r: float | None = None,
+    r1: float | None = None,
+    r2: float | None = None,
+    d: float | None = None,
+    d1: float | None = None,
+    d2: float | None = None,
+    center: bool = False,
+    fn: int | None = None,
+) -> Solid:
+    """A cylinder or cone along +z from the origin (``center``: centered on it); ``d1``/``d2`` or
+    ``r1``/``r2`` are the radii of the two ends."""
+    sides = _polygon_fn(fn)
+    if d1 is not None or d2 is not None or r1 is not None or r2 is not None:
+        if sides:
+            raise NotImplementedError("a polygonal cone is not supported by the OCCT backend")
+        start = r1 if r1 is not None else (d1 / 2 if d1 is not None else None)
+        end = r2 if r2 is not None else (d2 / 2 if d2 is not None else None)
+        if start is None or end is None:
+            raise ValueError("a cone needs both its end radii")
+        shape = BSolid.make_cone(start, end, h)
+    else:
+        radius = r if r is not None else (d / 2 if d is not None else 1.0)
+        if sides:
+            solid = linear_extrude(Solid(_regular_polygon(radius, sides), flat=True), height=h, center=center)
+            return solid
+        shape = BSolid.make_cylinder(radius, h)
+    solid = Solid(shape)
+    return solid.translate([0, 0, -h / 2]) if center else solid
+
+
+def sphere(r: float | None = None, d: float | None = None, fn: int | None = None) -> Solid:
+    """A sphere centered on the origin."""
+    _polygon_fn(fn)
+    return Solid(BSolid.make_sphere(r if r is not None else (d / 2 if d is not None else 1.0)))
+
+
+def square(size: float | Vec = 1, center: bool = False) -> Solid:
+    """A 2D rectangle with its corner at the origin (``center``: centered on it)."""
+    width, height = (float(size),) * 2 if isinstance(size, int | float) else (float(size[0]), float(size[1]))
+    sketch = Solid(Face(Wire.make_polygon([(0, 0, 0), (width, 0, 0), (width, height, 0), (0, height, 0)])), flat=True)
+    return sketch.translate([-width / 2, -height / 2]) if center else sketch
+
+
+def circle(r: float | None = None, d: float | None = None, fn: int | None = None) -> Solid:
+    """A 2D circle centered on the origin."""
+    radius = r if r is not None else (d / 2 if d is not None else 1.0)
+    sides = _polygon_fn(fn)
+    if sides:
+        return Solid(_regular_polygon(radius, sides), flat=True)
+    return Solid(Face(Wire.make_circle(radius)), flat=True)
+
+
+def polygon(points: Sequence[Vec], paths: object = None) -> Solid:
+    """A 2D polygon through the points."""
+    if paths is not None:
+        raise NotImplementedError("polygon(paths=...) is not supported by the OCCT backend")
+    outline = Wire.make_polygon([(float(p[0]), float(p[1]), 0.0) for p in points], close=True)
+    return Solid(_upward(Face(outline)), flat=True)
+
+
+def _upward(face: Face) -> Face:
+    """``face`` with its normal along +z (a polygon's winding decides it)."""
+    return -face if face.normal_at().Z < 0 else face
+
+
+def union(*objects: Solid | Sequence[Solid]) -> Solid:
+    """The union of the objects (or of one list of them)."""
+    flat = [o for item in objects for o in _many(item)]
+    return flat[0] | flat[1:] if len(flat) > 1 else flat[0]
+
+
+def translate(v: Vec) -> Any:
+    raise NotImplementedError("use the method style: solid.translate(v)")
+
+
+def mirror(v: Vec) -> Any:
+    raise NotImplementedError("use the method style: solid.mirror(v)")
+
+
+def multmatrix(m: Sequence[Sequence[float]]) -> Any:
+    raise NotImplementedError("use the method style: solid.align(matrix)")
+
+
+def rotate_extrude(*args: Any, **kwargs: Any) -> Solid:
+    raise NotImplementedError("rotate_extrude is not supported by the OCCT backend yet")
+
+
+def paint(*args: Any, **kwargs: Any) -> Solid:
+    """``color(solid, value)``: the function form of :meth:`Solid.color`."""
+    solid, *rest = args
+    painted: Solid = solid.color(*rest, **kwargs)
+    return painted
+
+
+def linear_extrude(
+    sketch: Solid | Sequence[Solid],
+    height: float,
+    center: bool = False,
+    twist: float | None = None,
+    scale: float | None = None,
+    convexity: int | None = None,
+    slices: int | None = None,
+    fn: int | None = None,
+) -> Solid:
+    """A 2D sketch (or a list of them, united) extruded ``height`` along +z (``center``: about z = 0)."""
+    if twist or (scale not in (None, 1)):
+        raise NotImplementedError("linear_extrude with twist or scale is not supported by the OCCT backend")
+    flat = sketch if isinstance(sketch, Solid) else union(*sketch)
+    solids = []
+    for face in flat.shape.faces():
+        prism = BRepPrimAPI_MakePrism(_upward(face).wrapped, gp_Vec(0, 0, height))
+        solids.append(Shape.cast(prism.Shape()))
+    shape = solids[0] if len(solids) == 1 else Compound(solids)
+    result = Solid(shape)
+    return result.translate([0, 0, -height / 2]) if center else result
+
+
+# --- hull ---------------------------------------------------------------------------------------
+
+
+def hull(*objects: Solid | Sequence[Solid]) -> Solid:
+    """The convex hull of the objects: exact for 2D sketches; faceted for 3D solids."""
+    items = [o for item in objects for o in _many(item)]
+    if all(item.flat for item in items):
+        edges = [edge for item in items for face in item.shape.faces() for edge in face.outer_wire().edges()]
+        return Solid(_upward(Face(Wire.make_convex_hull(edges))), flat=True)
+    return _hull3d(items)
+
+
+def _hull3d(items: list[Solid]) -> Solid:
+    """The convex hull of the meshes of 3D solids, as a polyhedral solid (coplanar triangles merged)."""
+    import manifold3d
+
+    points = np.vstack([np.asarray(item.mesh()[0], dtype=np.float64) for item in items])
+    surface = manifold3d.Manifold.hull_points(points).to_mesh()
+    vertices = np.asarray(surface.vert_properties)[:, :3].astype(float)
+    faces = [
+        Face(Wire.make_polygon([tuple(vertices[i]) for i in triangle], close=True))
+        for triangle in np.asarray(surface.tri_verts)
+    ]
+    shell = Shell(faces)
+    solid = BSolid(shell)
+    if solid.volume < 0:
+        solid = BSolid(Shell([-f for f in faces]))
+    return Solid(solid.clean())
+
+
+# --- offsets ------------------------------------------------------------------------------------
+
+
+def _offset_face(face: Face, r: float | None, delta: float | None) -> Shape:
+    """``face`` grown by ``r`` (round corners) or ``delta`` (sharp corners)."""
+    from build123d import Kind
+
+    amount, kind = (r, Kind.ARC) if r is not None else (delta, Kind.INTERSECTION)
+    if amount is None:
+        raise ValueError("offset needs r or delta")
+    outer = face.outer_wire().offset_2d(amount, kind=kind)
+    grown = Face(outer)
+    holes = [inner.offset_2d(-amount, kind=kind) for inner in face.inner_wires()]
+    if holes:
+        grown = Face(outer, holes)
+    return _upward(grown)
+
+
+def _chamfered_offset(face: Face, delta: float) -> Shape:
+    """A polygon grown by ``delta`` with every convex corner cut square to its bisector, at distance
+    ``delta`` from the corner (OpenSCAD's ``offset(delta=, chamfer=true)``)."""
+    if face.inner_wires():
+        raise NotImplementedError("a chamfered offset of a sketch with holes")
+    points = _polygon_points(face.outer_wire())
+    if _signed_area(points) < 0:
+        points = points[::-1]
+    count = len(points)
+    result: list[tuple[float, float]] = []
+    for i in range(count):
+        previous, corner, following = points[i - 1], points[i], points[(i + 1) % count]
+        incoming = _unit(np.subtract(corner, previous))
+        outgoing = _unit(np.subtract(following, corner))
+        n1 = np.array([incoming[1], -incoming[0]])  # outward normals of a counterclockwise polygon
+        n2 = np.array([outgoing[1], -outgoing[0]])
+        cross = incoming[0] * outgoing[1] - incoming[1] * outgoing[0]
+        if abs(cross) < 1e-12:  # collinear
+            result.append((corner[0] + delta * n1[0], corner[1] + delta * n1[1]))
+            continue
+        bisector = _unit(n1 + n2)
+        miter = np.asarray(corner) + (n1 + n2) * delta / (1 + float(n1 @ n2))
+        if cross > 0 and float((miter - corner) @ bisector) > delta:  # convex: cut it at the chamfer line
+            along1, along2 = _cut_points(np.asarray(corner), n1, n2, bisector, delta)
+            result += [along1, along2]
+        else:
+            result.append((float(miter[0]), float(miter[1])))
+    return _upward(Face(Wire.make_polygon([(x, y, 0.0) for x, y in result], close=True)))
+
+
+def _cut_points(
+    corner: NDArray[np.float64],
+    n1: NDArray[np.float64],
+    n2: NDArray[np.float64],
+    bisector: NDArray[np.float64],
+    delta: float,
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Where the chamfer line (perpendicular to the bisector, ``delta`` from the corner) meets the
+    two offset edges through ``corner + delta·n``."""
+    results = []
+    for normal in (n1, n2):
+        base = corner + delta * normal
+        direction = np.array([-normal[1], normal[0]])
+        # points base + t·direction with (p − corner)·bisector = delta
+        t = (delta - float((base - corner) @ bisector)) / float(direction @ bisector)
+        point = base + t * direction
+        results.append((float(point[0]), float(point[1])))
+    return results[0], results[1]
+
+
+def _unit(v: Any) -> NDArray[np.float64]:
+    vector = np.asarray(v, dtype=float)
+    return vector / np.linalg.norm(vector)
+
+
+def _signed_area(points: Sequence[Sequence[float]]) -> float:
+    return sum((a[0] * b[1] - b[0] * a[1]) / 2 for a, b in zip(points, [*points[1:], points[0]], strict=True))
+
+
+def _polygon_points(wire: Wire) -> list[tuple[float, float]]:
+    """The corners of a polygonal wire, in order (curved edges are an error)."""
+    points: list[tuple[float, float]] = []
+    explorer = BRepTools_WireExplorer(wire.wrapped)
+    while explorer.More():
+        edge = Shape.cast(explorer.Current())
+        if edge.geom_type.name != "LINE":
+            raise NotImplementedError("a chamfered offset of a sketch with curved edges")
+        start = (
+            edge.end_point() if explorer.Orientation() == TopAbs_Orientation.TopAbs_REVERSED else edge.start_point()
+        )
+        points.append((start.X, start.Y))
+        explorer.Next()
+    return points
+
+
+# --- sketches and files ------------------------------------------------------------------------
+
+
+def osimport(path: str, fn: int | None = None) -> Solid:
+    """A 2D sketch from an SVG file: 1 user unit = 1 mm, the viewBox's bottom-left corner is the origin."""
+    _polygon_fn(fn)
+    if Path(path).suffix.lower() != ".svg":
+        raise ValueError(f"osimport reads SVG files here, not {Path(path).suffix}")
+    faces = [_upward(item) for item in _import_svg(path) if isinstance(item, Face)]
+    if not faces:
+        raise ValueError(f"{path} has no filled shapes")
+    sketch = Solid(_compound(faces), flat=True)
+    factor = _svg_scale()
+    return sketch.scale(1 / factor) if abs(factor - 1) > 1e-12 else sketch
+
+
+def _import_svg(path: str) -> list[Shape]:
+    from build123d import import_svg
+
+    return list(import_svg(path))
+
+
+@functools.cache
+def _svg_scale() -> float:
+    """The error of the SVG importer's millimeter: it reads a 1000 mm square as this many mm, not 1000."""
+    with tempfile.TemporaryDirectory() as folder:
+        calibration = Path(folder) / "calibration.svg"
+        calibration.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="1000mm" height="1000mm" viewBox="0 0 1000 1000">'
+            '<path d="M0,0 H1000 V1000 H0 Z"/></svg>'
+        )
+        box = _import_svg(str(calibration))[0].bounding_box()
+    return float(box.max.X) / 1000
+
+
+def export(solid: Solid, path: str) -> None:
+    """Write ``solid`` to ``path``: an ASCII STL (``.stl``)."""
+    suffix = Path(path).suffix.lower()
+    if suffix != ".stl":
+        raise ValueError(f"the OCCT backend exports .stl here, not {suffix or path}")
+    points, triangles, _ = _triangulate(solid.shape)
+    corners = points[triangles]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    lengths = np.linalg.norm(normals, axis=1)
+    normals = normals / np.where(lengths > 0, lengths, 1)[:, None]
+    lines = ["solid part"]
+    for normal, triangle in zip(normals, corners, strict=True):
+        lines.append("facet normal {:e} {:e} {:e}\n outer loop".format(*normal))
+        lines += ["  vertex {:e} {:e} {:e}".format(*corner) for corner in triangle]
+        lines.append(" endloop\nendfacet")
+    lines.append("endsolid part")
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+# --- tessellation -------------------------------------------------------------------------------
+
+
+def _triangulate(shape: Shape) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
+    """Welded vertices, triangles (outward-facing) and the index of the face each came from."""
+    BRepMesh_IncrementalMesh(shape.wrapped, MESH_TOLERANCE, False, MESH_ANGLE, True)
+    corners: list[tuple[float, float, float]] = []
+    triangles: list[tuple[int, int, int]] = []
+    owners: list[int] = []
+    for number, face in enumerate(shape.faces()):
+        location = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(face.wrapped, location)
+        if mesh is None:
+            continue
+        transform = location.Transformation()
+        base = len(corners)
+        for k in range(1, mesh.NbNodes() + 1):
+            node = mesh.Node(k).Transformed(transform)
+            corners.append((node.X(), node.Y(), node.Z()))
+        reverse = face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+        for k in range(1, mesh.NbTriangles() + 1):
+            a, b, c = mesh.Triangle(k).Get()
+            triangles.append(
+                (base + a - 1, base + c - 1, base + b - 1) if reverse else (base + a - 1, base + b - 1, base + c - 1)
+            )
+            owners.append(number)
+    if not corners:
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), []
+    welded, inverse = np.unique(np.round(np.asarray(corners), 7), axis=0, return_inverse=True)
+    index = inverse.reshape(-1)[np.asarray(triangles).reshape(-1)].reshape(-1, 3)
+    keep = (index[:, 0] != index[:, 1]) & (index[:, 1] != index[:, 2]) & (index[:, 0] != index[:, 2])
+    return welded, index[keep], [o for o, k in zip(owners, keep, strict=True) if k]
+
+
+def _outlines(shape: Shape) -> list[list[list[float]]]:
+    """The outlines of the faces of a sketch: outer ones counterclockwise, holes clockwise."""
+    outlines: list[list[list[float]]] = []
+    for face in shape.faces():
+        for wire, outer in [(face.outer_wire(), True), *((w, False) for w in face.inner_wires())]:
+            points = _discretize(wire)
+            if (_signed_area(points) > 0) != outer:
+                points.reverse()
+            outlines.append([[x, y] for x, y in points])
+    return outlines
+
+
+def _discretize(wire: Wire) -> list[tuple[float, float]]:
+    """The points along a wire, within :data:`OUTLINE_TOLERANCE` of its curves, one per vertex first."""
+    points: list[tuple[float, float]] = []
+    explorer = BRepTools_WireExplorer(wire.wrapped)
+    while explorer.More():
+        edge = explorer.Current()
+        curve = BRepAdaptor_Curve(edge)
+        sampler = GCPnts_QuasiUniformDeflection(curve, OUTLINE_TOLERANCE)
+        along = [
+            (curve.Value(sampler.Parameter(k)).X(), curve.Value(sampler.Parameter(k)).Y())
+            for k in range(1, sampler.NbPoints() + 1)
+        ]
+        if edge.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+            along.reverse()
+        points += along[:-1]
+        explorer.Next()
+    return points

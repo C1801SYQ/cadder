@@ -1,6 +1,6 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phase 1 done** (2026-12-11). Scope decisions are below; phases in §6.
+Status: **draft, refined; phases 1 and 2 done** (2026-12-11). Scope decisions are below; phases in §6.
 
 **Decisions so far** (all but the build-time budget, §8)
 
@@ -146,7 +146,7 @@ comparison. It could still be the long-term direction *after* the facade migrati
 1. **Facade on PythonSCAD, no behaviour change (done).** `cadder.cad` wraps `pythonscad`; cadder's own
    code imports only from it; the stub file becomes real types; the lint ban. Projects can
    switch imports at their own pace.
-2. **OCCT backend** behind the facade. Parity tests run on both backends: volume, bounding
+2. **OCCT backend** behind the facade (done). Parity tests run on both backends: volume, bounding
    box, and a mesh distance between the two results for each fixture part and hardware class.
 3. **STEP export** (`cadder step`), parts then assemblies; tests read the file back with OCP
    (valid solids, names, colours, instance count).
@@ -251,3 +251,42 @@ ruff's TID251 bans `pythonscad` elsewhere (the project template gets the same ba
 so it can be imported without `TYPE_CHECKING`. `tests/test_cad.py` checks the import rule, the
 API and the backend switch. Left for phase 2: the facade's API is still exactly PythonSCAD's;
 the stub file moves into `cadder.cad` as its real typing when the second backend lands.
+
+## 11. Phase 2: done
+
+`cadder.cad._occt` (`CADDER_BACKEND=occt`, extra `occt`: build123d, `cadquery-ocp-novtk`,
+manifold3d for 3D hulls) implements the whole facade: primitives, 2D shapes, `linear_extrude`,
+booleans with colors kept through the operation's history, transforms, `align` (mirror images
+included), `offset` (including OpenSCAD's `chamfer=True`), `hull` (exact in 2D, faceted in 3D),
+SVG import, `mesh()` (welded, outward triangles, palette) and ASCII STL export.
+`tests/test_cad_backends.py` builds 43 cases on both backends and compares volume, extent, area
+and colors; the whole existing suite also runs on it:
+
+| Backend | Result | Time |
+|---------|--------|------|
+| `pythonscad` | 843 passed | 2.5 min |
+| `occt` | 838 passed, 5 skipped | 3.9 min |
+
+Skipped on `occt`, because they test PythonSCAD itself: the three `csg` tests (OpenSCAD CSG text),
+the gmsh needle-collapse test (exact geometry has no needle triangles), and `fn=` setting
+the facets of an imported curve.
+
+What the port taught us (decisions for the later phases):
+
+- **`fn` is geometry when small.** Four nut and hex shapes use `fn=6`. On `occt`, `fn` up to 8
+  builds the regular polygon (corner on +x, as OpenSCAD does); larger values are facet counts:
+  ignored, with a `DeprecationWarning`. The warning of RFC decision 5 is therefore on the
+  `occt` backend only for now: warning on `pythonscad` would flag all ~70 uses in cadder's own
+  hardware, which is the clean-up of phase 5.
+- **`align(M)` applies `M`** (it does not use the solid's own origin): same on both backends,
+  `align(objmat=…)` is not supported.
+- **The SVG importer's millimeter is off by 5·10⁻⁷** (a 40 mm sketch comes out 40.00002 mm); `osimport`
+  calibrates once against a 1000 mm square and rescales.
+- **Mesh tolerance** is `CADDER_MESH_TOL` (0.01 mm) and sketch outlines 0.0005 mm; assertions
+  on bounding boxes of curved parts need a tolerance of that order (one test loosened).
+- **Typing** follows the PythonSCAD stubs: `cadder.cad` declares its names from the PythonSCAD
+  module under `TYPE_CHECKING`, and the OCCT backend matches that contract.
+- The `diff` snapshot subprocess exports with whichever backend built the solid.
+- Not supported yet: `rotate_extrude`, `linear_extrude` with `twist`/`scale`, `polygon(paths=)`,
+  non-uniform `scale`, a polygonal cone, `align(objmat=)`; `str(solid)` (CSG text) has no
+  equivalent, so `cadder render` and `cadder csg` need PythonSCAD until phase 4.

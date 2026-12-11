@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import cadder.fem.mesh
+from cadder import cad
 from cadder.cad import cube, cylinder, export
 from cadder.fem.mesh import (
     ATTEMPTS,
@@ -67,6 +68,7 @@ def test_collapsing_needles_keeps_the_shape(cove_stl, tmp_path):
 
 
 @needs_solvers
+@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="exact geometry has no needle triangles to collapse")
 def test_a_tangent_cove_gmsh_fails_on_is_meshed_after_collapsing_its_needles(cove_stl, tmp_path):
     mesh = mesh_stl(cove_stl.path, SizeField(2.0, 2.0), tmp_path, "coarse")
     assert mesh.mesher == GMSH_COLLAPSED  # plain gmsh fails on this STL with every setting

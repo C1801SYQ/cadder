@@ -1,5 +1,6 @@
 """The geometry API (``cadder.cad``): one backend module imports the geometry library."""
 
+import os
 import re
 from pathlib import Path
 
@@ -50,5 +51,20 @@ def test_an_unknown_backend_is_an_error() -> None:
     assert "Unknown CADDER_BACKEND" in result.stderr
 
 
-def test_the_default_backend_is_pythonscad(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert cad.BACKEND == "pythonscad"
+def test_the_occt_backend_is_selectable() -> None:
+    import subprocess
+    import sys
+
+    pytest.importorskip("build123d")
+    result = subprocess.run(
+        [sys.executable, "-c", "import cadder.cad as c; print(c.BACKEND, c.cube([1, 2, 3]).volume)"],
+        env={**os.environ, "CADDER_BACKEND": "occt"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["occt", "6.0"]
+
+
+def test_the_backend_follows_the_environment() -> None:
+    assert os.environ.get("CADDER_BACKEND", "pythonscad") == cad.BACKEND
