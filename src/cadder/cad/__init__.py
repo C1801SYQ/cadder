@@ -15,6 +15,8 @@ import os
 import warnings
 from typing import TYPE_CHECKING
 
+from cadder.cad._errors import BooleanError
+
 BACKEND = os.environ.get("CADDER_BACKEND", "occt")
 
 if TYPE_CHECKING:
@@ -94,6 +96,7 @@ else:
 
 __all__ = [
     "BACKEND",
+    "BooleanError",
     "Solid",
     "StepNode",
     "circle",

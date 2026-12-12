@@ -9,7 +9,13 @@ exact here, and the tessellation tolerance (``CADDER_MESH_TOL``) says how finely
 
 Known differences from the PythonSCAD backend (``docs/rfc/geometry-backend.md``): round holes
 are exact instead of 64-gons, so volumes and meshes differ slightly; ``hull`` of 3D solids is
-faceted (the convex hull of their meshes); ``linear_extrude`` has no twist or scale.
+faceted (the convex hull of their meshes, up to :data:`HULL_MARGIN` outside curved surfaces);
+``linear_extrude`` has no twist or scale.
+
+OpenCASCADE can get a boolean of 3D solids wrong without saying so (tangent or nearly coincident
+surfaces): it returns an invalid solid, one that cannot be meshed, or one with a piece missing. So
+each is checked against the same boolean of the operands' meshes, tried again in other ways if it
+is wrong, and reported as a :class:`BooleanError` if none works.
 """
 
 from __future__ import annotations
@@ -19,7 +25,7 @@ import math
 import os
 import tempfile
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,20 +34,24 @@ from build123d import Color, Compound, Face, Shape, Shell, Wire
 from build123d import Solid as BSolid
 from numpy.typing import NDArray
 from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo, BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
-from OCP.BRepTools import BRepTools_WireExplorer
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.collections import List_TopoDS_Shape
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-from OCP.gp import gp_Ax1, gp_Dir, gp_Trsf, gp_Vec
+from OCP.GeomAbs import GeomAbs_SurfaceType
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
+from cadder.cad._errors import BooleanError
 from cadder.cad._step import StepNode
 
 #: Linear tolerance (mm) of the triangulation behind :meth:`Solid.mesh` and the STL export
@@ -50,6 +60,10 @@ MESH_TOLERANCE = float(os.environ.get("CADDER_MESH_TOL", "0.01"))
 MESH_ANGLE = float(os.environ.get("CADDER_MESH_ANGLE", "0.2"))
 #: Tolerance (mm) of the 2D outlines :meth:`Solid.mesh` returns for a sketch
 OUTLINE_TOLERANCE = 0.0005
+#: How far (mm) a 3D hull pushes its points off curved surfaces, so that its flat facets enclose them
+HULL_MARGIN = 2 * MESH_TOLERANCE
+#: Fuzzy values (mm) a boolean is tried with: exact first, then joining nearly coincident geometry
+FUZZY_VALUES = (0.0, 1e-5)
 
 RGBA = tuple[float, float, float, float]
 Vec = Sequence[float]
@@ -58,6 +72,7 @@ Vec = Sequence[float]
 UNCOLORED: RGBA = (0.9764705896377563, 0.843137264251709, 0.1725490242242813, 1.0)
 
 __all__ = [
+    "BooleanError",
     "Solid",
     "StepNode",
     "circle",
@@ -142,10 +157,18 @@ def _trsf(matrix: NDArray[np.float64]) -> gp_Trsf:
 class Solid:
     """A 3D solid or a 2D sketch (faces in the XY plane), with the colors of its faces."""
 
-    __slots__ = ("_colors", "flat", "shape")
+    __slots__ = ("_colors", "_parts", "flat", "shape")
 
-    def __init__(self, shape: Shape, colors: dict[int, RGBA] | None = None, *, flat: bool = False) -> None:
+    def __init__(
+        self,
+        shape: Shape,
+        colors: dict[int, RGBA] | None = None,
+        *,
+        flat: bool = False,
+        parts: tuple[Solid, ...] = (),
+    ) -> None:
         self.shape = shape
+        self._parts = parts  #: of a union: the solids it was made of, to unite again if a boolean goes wrong
         self._colors: dict[int, RGBA] = colors if colors is not None else {}
         self.flat = flat  #: a 2D sketch
 
@@ -158,7 +181,8 @@ class Solid:
             moved = self.shape.moved(_location(matrix))
         else:  # a mirror image (or a scaling): the geometry is copied, a location can't hold it
             moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, _trsf(matrix), True).Shape())
-        return Solid(moved, self._carry(moved), flat=self.flat)
+        parts = tuple(part._moved(matrix) for part in self._parts)
+        return Solid(moved, self._carry(moved), flat=self.flat, parts=parts)
 
     def _carry(self, moved: Shape) -> dict[int, RGBA]:
         """The face colors for ``moved``, a transformed copy of this shape (its faces in the same order)."""
@@ -215,7 +239,8 @@ class Solid:
         transform = gp_Trsf()
         transform.SetScale(_origin(), factors[0])
         moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, transform, True).Shape())
-        return Solid(moved, self._carry(moved), flat=self.flat)
+        parts = tuple(part.scale(v) for part in self._parts)
+        return Solid(moved, self._carry(moved), flat=self.flat, parts=parts)
 
     def align(
         self,
@@ -250,7 +275,8 @@ class Solid:
     def color(self, value: str | Sequence[float], alpha: float | None = None) -> Solid:
         """This object with all its faces in one color (a CSS name, ``#rgb``, or floats)."""
         rgba = parse_color(value, alpha)
-        return Solid(self.shape, {_key(f): rgba for f in self.shape.faces()}, flat=self.flat)
+        parts = tuple(part.color(rgba) for part in self._parts)
+        return Solid(self.shape, {_key(f): rgba for f in self.shape.faces()}, flat=self.flat, parts=parts)
 
     # --- operators -----------------------------------------------------------------------------
 
@@ -275,11 +301,12 @@ class Solid:
         RGBA palette and each face's index in it (both empty when nothing is colored). A 2D sketch
         gives its outlines: a list of point lists, outer ones counterclockwise, holes clockwise.
 
-        Faces are always triangles here, and vertices are shared between faces.
+        Faces are always triangles here, and vertices are shared between faces. A 3D solid whose
+        surface cannot be meshed closed is a ``RuntimeError``.
         """
         if self.flat:
             return _outlines(self.shape)
-        points, triangles, owners = _triangulate(self.shape)
+        points, triangles, owners = _closed_mesh(self.shape)
         faces = [list(map(int, t)) for t in triangles]
         if not color:
             return [list(map(float, p)) for p in points], faces
@@ -311,8 +338,6 @@ def _many(other: Solid | Sequence[Solid]) -> list[Solid]:
 
 
 def _origin() -> Any:
-    from OCP.gp import gp_Pnt
-
     return gp_Pnt(0, 0, 0)
 
 
@@ -334,7 +359,79 @@ def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list
     """``first`` combined with all ``tools`` in one operation, with the colors carried through its history."""
     if not tools:
         return first
-    flat = first.flat
+    if first.flat:
+        algo = _run(operation, first, tools)
+        if algo is None:
+            raise BooleanError(f"{_name(operation)} of 2D sketches failed")
+        return Solid(_unified_faces(Shape.cast(algo.Shape())), flat=True)
+    parts = _leaves([first, *tools]) if operation is BRepAlgoAPI_Fuse else ()
+    expected = _expected_volume(operation, first, tools)
+    for attempt_first, attempt_tools in _arrangements(operation, first, tools):
+        for fuzzy in FUZZY_VALUES:
+            result = _checked(operation, attempt_first, attempt_tools, expected, fuzzy)
+            if result is not None:
+                return Solid(result.shape, result._colors, parts=parts)
+    result = _one_at_a_time(operation, first, tools, expected)
+    if result is not None:
+        return Solid(result.shape, result._colors, parts=parts)
+    raise BooleanError(
+        f"OpenCASCADE cannot compute this {_name(operation)} of {len(tools) + 1} solids: every attempt gave an "
+        "invalid or incomplete solid. The usual cause is surfaces that are tangent or nearly coincide (spheres "
+        "on the ends of cylinders of the same radius): make one a little larger (0.001 mm) or move it."
+    )
+
+
+def _name(operation: type[BRepAlgoAPI_BuilderAlgo]) -> str:
+    return {BRepAlgoAPI_Fuse: "union", BRepAlgoAPI_Cut: "difference", BRepAlgoAPI_Common: "intersection"}[operation]
+
+
+def _leaves(solids: Sequence[Solid]) -> tuple[Solid, ...]:
+    """The solids, with each union replaced by the solids it was made of."""
+    return tuple(leaf for solid in solids for leaf in (solid._parts or (solid,)))
+
+
+def _arrangements(
+    operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]
+) -> Iterator[tuple[Solid, list[Solid]]]:
+    """The operands as given; then other ways to say the same, one of which OpenCASCADE often gets
+    right when that goes wrong: earlier unions taken apart, and a union in the opposite order."""
+    yield first, tools
+    if operation is BRepAlgoAPI_Fuse:
+        operands = [first, *tools]
+        leaves = list(_leaves(operands))
+        if len(leaves) > len(operands):
+            yield leaves[0], leaves[1:]
+        if len(leaves) > 2:
+            yield leaves[-1], leaves[-2::-1]
+    elif operation is BRepAlgoAPI_Cut:
+        parts = list(_leaves(tools))
+        if len(parts) > len(tools):
+            yield first, parts
+
+
+def _one_at_a_time(
+    operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid], expected: float | None
+) -> Solid | None:
+    """The last resort: one operation per tool, each checked. ``None`` if a step goes wrong."""
+    if len(tools) < 2:
+        return None
+    result = first
+    for tool in tools:
+        step_expected = _expected_volume(operation, result, [tool])
+        for fuzzy in FUZZY_VALUES:
+            step = _checked(operation, result, [tool], step_expected, fuzzy)
+            if step is not None:
+                break
+        else:
+            return None
+        result = step
+    return result
+
+
+def _run(
+    operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid], fuzzy: float = 0.0
+) -> BRepAlgoAPI_BuilderAlgo | None:
+    """The finished OpenCASCADE operation, or ``None`` if it failed."""
     algo = operation()
     arguments, tool_list = List_TopoDS_Shape(), List_TopoDS_Shape()
     arguments.Append(first.shape.wrapped)
@@ -343,17 +440,76 @@ def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list
     algo.SetArguments(arguments)
     algo.SetTools(tool_list)
     algo.SetRunParallel(True)
+    if fuzzy:
+        algo.SetFuzzyValue(fuzzy)
     algo.Build()
-    if not algo.IsDone():
-        raise RuntimeError(f"{operation.__name__} failed")
+    return algo if algo.IsDone() else None
+
+
+def _checked(
+    operation: type[BRepAlgoAPI_BuilderAlgo],
+    first: Solid,
+    tools: list[Solid],
+    expected: float | None,
+    fuzzy: float,
+) -> Solid | None:
+    """The result of one OpenCASCADE operation, or ``None`` if it is wrong: it failed, is invalid,
+    cannot be meshed closed, or its volume is not ``expected``."""
+    algo = _run(operation, first, tools, fuzzy)
+    if algo is None:
+        return None
     shape = Shape.cast(algo.Shape())
-    if flat:
-        return Solid(_unified_faces(shape), flat=True)
     solids = shape.solids()
     if len(solids) == 1:
         shape = solids[0]
-    colors = _history_colors(algo, shape, [first, *tools]) if any(s._colors for s in (first, *tools)) else {}
+    if not BRepCheck_Analyzer(shape.wrapped).IsValid():
+        return None
+    points, triangles, _ = _triangulate(shape)
+    if not _is_closed(triangles):
+        return None
+    if expected is not None and abs(_mesh_volume(points, triangles) - expected) > _slack(shape, expected):
+        return None
+    used = [first, *tools]
+    colors = _history_colors(algo, shape, used) if any(s._colors for s in used) else {}
     return Solid(shape, colors)
+
+
+def _expected_volume(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> float | None:
+    """The volume of the same boolean of the operands' meshes, which is robust where OpenCASCADE
+    is not; ``None`` if a mesh is not a manifold (solids that touch along an edge)."""
+    import manifold3d
+
+    meshes = []
+    for solid in (first, *tools):
+        points, triangles, _ = _triangulate(solid.shape)
+        mesh = manifold3d.Mesh64(vert_properties=points, tri_verts=triangles.astype(np.uint64))
+        manifold = manifold3d.Manifold(mesh)
+        if manifold.status() != manifold3d.Error.NoError:
+            return None
+        meshes.append(manifold)
+    kind = {
+        BRepAlgoAPI_Fuse: manifold3d.OpType.Add,
+        BRepAlgoAPI_Cut: manifold3d.OpType.Subtract,
+        BRepAlgoAPI_Common: manifold3d.OpType.Intersect,
+    }[operation]
+    return float(manifold3d.Manifold.batch_boolean(meshes, kind).volume())
+
+
+def _slack(result: Shape, volume: float) -> float:
+    """How far the mesh of a right result may disagree with the boolean of its operands' meshes on
+    the volume. Flat faces are exact; on curved ones the two facet differently, within
+    :data:`MESH_TOLERANCE` (in practice by a seventh of it, on average over the area)."""
+    curved = sum(face.area for face in result.faces() if not _is_planar(face))
+    return 0.5 * curved * MESH_TOLERANCE + 1e-6 * abs(volume) + 1e-6
+
+
+def _is_planar(face: Shape) -> bool:
+    return bool(BRepAdaptor_Surface(face.wrapped).GetType() == GeomAbs_SurfaceType.GeomAbs_Plane)
+
+
+def _mesh_volume(points: NDArray[np.float64], triangles: NDArray[np.int64]) -> float:
+    a, b, c = (points[triangles[:, i]] for i in range(3))
+    return float(np.einsum("ij,ij->", a, np.cross(b, c))) / 6
 
 
 def _history_colors(algo: BRepAlgoAPI_BuilderAlgo, result: Shape, operands: list[Solid]) -> dict[int, RGBA]:
@@ -556,7 +712,8 @@ def linear_extrude(
 
 
 def hull(*objects: Solid | Sequence[Solid]) -> Solid:
-    """The convex hull of the objects: exact for 2D sketches; faceted for 3D solids."""
+    """The convex hull of the objects: exact for 2D sketches; faceted for 3D solids, enclosing them
+    (up to :data:`HULL_MARGIN` outside their curved surfaces)."""
     items = [o for item in objects for o in _many(item)]
     if all(item.flat for item in items):
         edges = [edge for item in items for face in item.shape.faces() for edge in face.outer_wire().edges()]
@@ -568,11 +725,12 @@ def _hull3d(items: list[Solid]) -> Solid:
     """The convex hull of the meshes of 3D solids, as a polyhedral solid (coplanar triangles merged)."""
     import manifold3d
 
-    points = np.vstack([np.asarray(item.mesh()[0], dtype=np.float64) for item in items])
-    surface = manifold3d.Manifold.hull_points(points).to_mesh()
-    vertices = np.asarray(surface.vert_properties)[:, :3].astype(float)
+    points = np.vstack([_hull_points(item.shape) for item in items])
+    _, unique = np.unique(np.round(points, 6), axis=0, return_index=True)
+    surface = manifold3d.Manifold.hull_points(points[unique]).to_mesh64()  # to_mesh() rounds to 32 bits
+    vertices = np.asarray(surface.vert_properties)[:, :3]
     faces = [
-        Face(Wire.make_polygon([tuple(vertices[i]) for i in triangle], close=True))
+        Face(Wire.make_polygon([tuple(map(float, vertices[i])) for i in triangle], close=True))
         for triangle in np.asarray(surface.tri_verts)
     ]
     shell = Shell(faces)
@@ -580,6 +738,76 @@ def _hull3d(items: list[Solid]) -> Solid:
     if solid.volume < 0:
         solid = BSolid(Shell([-f for f in faces]))
     return Solid(solid.clean())
+
+
+def _hull_points(shape: Shape) -> NDArray[np.float64]:
+    """The points a hull of ``shape`` is made of: the vertices of its mesh, those on curved faces
+    pushed out by :data:`HULL_MARGIN`.
+
+    A facet between points on a curved surface runs just inside it, so a union of the hull with
+    what it wraps would leave slivers that cannot be meshed. A push stays in the planes of the flat
+    faces at the point, so those keep their place.
+    """
+    _closed_mesh(shape)
+    on_planes: dict[tuple[float, ...], list[NDArray[np.float64]]] = {}
+    on_curves: dict[tuple[float, ...], list[NDArray[np.float64]]] = {}
+    position: dict[tuple[float, ...], NDArray[np.float64]] = {}
+    for face in shape.faces():
+        location = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(face.wrapped, location)
+        if mesh is None:
+            continue
+        transform = location.Transformation()
+        planar = _is_planar(face)
+        for k in range(1, mesh.NbNodes() + 1):
+            node = mesh.Node(k).Transformed(transform)
+            point = np.array([node.X(), node.Y(), node.Z()])
+            key = tuple(np.round(point, 6))
+            position[key] = point
+            normal = _node_normal(face, mesh, k)
+            if normal is not None:
+                (on_planes if planar else on_curves).setdefault(key, []).append(normal)
+    result = []
+    for key, point in position.items():
+        pushed = False
+        for normal in on_curves.get(key, []):
+            direction = normal
+            for flat in _orthonormal(on_planes.get(key, [])):
+                direction = direction - float(direction @ flat) * flat
+            length = float(direction @ direction)
+            if length > 1e-4:  # else the curve is tangent to the flat face: nothing sticks out
+                result.append(point + HULL_MARGIN * direction / max(length, 0.25))
+                pushed = True
+        if not pushed:
+            result.append(point)
+    return np.asarray(result)
+
+
+def _node_normal(face: Shape, mesh: Any, k: int) -> NDArray[np.float64] | None:
+    """The outward unit normal of ``face`` at node ``k`` of its triangulation."""
+    surface = BRepGProp_Face(face.wrapped)
+    uv = mesh.UVNode(k)
+    low_u, high_u, low_v, high_v = BRepTools.UVBounds_s(face.wrapped)
+    u, v = uv.X(), uv.Y()
+    for nudge in (0.0, 1e-6):  # at a pole of a sphere there is no normal: take it from just beside it
+        point, normal = gp_Pnt(), gp_Vec()
+        surface.Normal(u + nudge * ((low_u + high_u) / 2 - u), v + nudge * ((low_v + high_v) / 2 - v), point, normal)
+        if normal.Magnitude() > 1e-9:
+            return np.asarray([normal.X(), normal.Y(), normal.Z()], dtype=np.float64) / float(normal.Magnitude())
+    return None
+
+
+def _orthonormal(vectors: list[NDArray[np.float64]]) -> list[NDArray[np.float64]]:
+    """An orthonormal basis of the space the vectors span."""
+    basis: list[NDArray[np.float64]] = []
+    for vector in vectors:
+        rest = vector
+        for other in basis:
+            rest = rest - float(rest @ other) * other
+        length = float(np.linalg.norm(rest))
+        if length > 1e-3:
+            basis.append(rest / length)
+    return basis
 
 
 # --- offsets ------------------------------------------------------------------------------------
@@ -812,15 +1040,15 @@ def export(solid: Solid, path: str) -> None:
         return
     if suffix != ".stl":
         raise ValueError(f"the OCCT backend exports .stl and .step, not {suffix or path}")
-    points, triangles, _ = _triangulate(solid.shape)
+    points, triangles, _ = _closed_mesh(solid.shape)
     corners = points[triangles]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     lengths = np.linalg.norm(normals, axis=1)
     normals = normals / np.where(lengths > 0, lengths, 1)[:, None]
     lines = ["solid part"]
     for normal, triangle in zip(normals, corners, strict=True):
-        lines.append("facet normal {:e} {:e} {:e}\n outer loop".format(*normal))
-        lines += ["  vertex {:e} {:e} {:e}".format(*corner) for corner in triangle]
+        lines.append("facet normal {:.9e} {:.9e} {:.9e}\n outer loop".format(*normal))
+        lines += ["  vertex {:.9e} {:.9e} {:.9e}".format(*corner) for corner in triangle]
         lines.append(" endloop\nendfacet")
     lines.append("endsolid part")
     Path(path).write_text("\n".join(lines) + "\n")
@@ -829,9 +1057,31 @@ def export(solid: Solid, path: str) -> None:
 # --- tessellation -------------------------------------------------------------------------------
 
 
-def _triangulate(shape: Shape) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
+def _closed_mesh(shape: Shape) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
+    """:func:`_triangulate` of a 3D solid, meshed again more finely if it has holes; a
+    ``RuntimeError`` if it still does."""
+    for finer in (1.0, 0.5, 0.1):
+        if finer < 1.0:
+            BRepTools.Clean_s(shape.wrapped)
+        mesh = _triangulate(shape, MESH_TOLERANCE * finer)
+        if _is_closed(mesh[1]):
+            return mesh
+    raise RuntimeError("the surface of this solid cannot be meshed without holes (it has degenerate faces)")
+
+
+def _is_closed(triangles: NDArray[np.int64]) -> bool:
+    """Whether every edge is run through as often one way as the other: no holes."""
+    edges = triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    forward = edges[np.lexsort((edges[:, 1], edges[:, 0]))]
+    backward = edges[:, ::-1][np.lexsort((edges[:, 0], edges[:, 1]))]
+    return bool(np.array_equal(forward, backward))
+
+
+def _triangulate(
+    shape: Shape, tolerance: float = MESH_TOLERANCE
+) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
     """Welded vertices, triangles (outward-facing) and the index of the face each came from."""
-    BRepMesh_IncrementalMesh(shape.wrapped, MESH_TOLERANCE, False, MESH_ANGLE, True)
+    BRepMesh_IncrementalMesh(shape.wrapped, tolerance, False, MESH_ANGLE, True)
     corners: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
     owners: list[int] = []
