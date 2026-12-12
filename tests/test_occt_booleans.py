@@ -1,0 +1,128 @@
+"""Booleans the OCCT backend is prone to get wrong: hulls of 3D solids and tangent round surfaces."""
+
+import math
+import random
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+pytest.importorskip("build123d")
+
+from cadder.cad import BooleanError, _occt
+from cadder.fem.stl import read_triangles
+
+
+def open_edges(faces) -> int:
+    """How many directed edges of a triangle mesh have no opposite one."""
+    edges = [edge for a, b, c in faces for edge in ((int(a), int(b)), (int(b), int(c)), (int(c), int(a)))]
+    return len(set(edges) ^ {(b, a) for a, b in edges})
+
+
+def mesh_volume(points, faces) -> float:
+    a, b, c = (np.asarray(points)[np.asarray(faces)[:, i]] for i in range(3))
+    return float(np.einsum("ij,ij->", a, np.cross(b, c))) / 6
+
+
+def boss_and_hull():
+    """A boss with a fillet round its foot, and the hull that ties it to a post."""
+    fillet = _occt.rotate_extrude(
+        _occt.square([2, 2]).translate([5.99, 0]) - _occt.circle(r=2).translate([8, 2]),
+    )
+    boss = _occt.cylinder(d=12, h=9) | fillet.translate([0, 0, 5])
+    return boss, _occt.hull(boss, _occt.cube([3, 4, 30]).translate([-14, -2, 0]))
+
+
+def capsule(start, end, dia=8):
+    """A cylinder from ``start`` to ``end`` with a ball of its diameter on each end."""
+    ball = _occt.sphere(d=dia)
+    dx, dy, dz = (q - p for p, q in zip(start, end, strict=True))
+    length = math.dist(start, end)
+    tilt = math.degrees(math.acos(max(-1.0, min(1.0, dz / length))))
+    rod = _occt.cylinder(d=dia, h=length).rotate([0, tilt, math.degrees(math.atan2(dy, dx))])
+    return _occt.union(rod.translate(start), ball.translate(start), ball.translate(end))
+
+
+def chain(path):
+    return [capsule(start, end) for start, end in pairwise(path)]
+
+
+def bend():
+    """A straight run that turns up through 60 degrees: a cable loom."""
+    arc = [(15 * math.sin(math.radians(15 * i)), 0, 15 * math.cos(math.radians(15 * i)) - 15) for i in range(5)]
+    return [(-20, 0, 0), *arc]
+
+
+def test_a_union_with_a_hull_of_what_it_wraps_is_closed() -> None:
+    boss, web = boss_and_hull()
+    solid = boss | web
+    points, faces = solid.mesh()
+    assert open_edges(faces) == 0
+    assert solid.volume == pytest.approx(mesh_volume(points, faces), rel=2e-3)
+
+
+def test_a_hull_encloses_the_round_solids_it_wraps() -> None:
+    ball = _occt.sphere(d=10)
+    wrapped = _occt.hull(ball, ball.translate([20, 0, 0]))
+    assert (ball - wrapped).volume == pytest.approx(0, abs=1e-6)
+    exact = math.pi * 25 * 20 + 4 / 3 * math.pi * 125
+    assert exact < wrapped.volume < exact * 1.01  # outside the balls, by a few hundredths of a mm
+
+
+def test_a_hull_keeps_its_flat_faces_in_place() -> None:
+    post = _occt.cylinder(d=10, h=6)
+    wrapped = _occt.hull(post, _occt.cube([2, 2, 6]).translate([15, -1, 0]))
+    points, _ = wrapped.mesh()
+    heights = np.asarray(points)[:, 2]
+    assert heights.min() == pytest.approx(0, abs=1e-9)
+    assert heights.max() == pytest.approx(6, abs=1e-9)
+
+
+def test_an_exported_stl_keeps_close_vertices_apart(tmp_path) -> None:
+    boss, web = boss_and_hull()
+    target = tmp_path / "web.stl"
+    _occt.export((boss | web).translate([0, 800, 0]), str(target))
+    _, faces = read_triangles(target)
+    assert open_edges(faces) == 0
+    assert all(len(set(map(int, face))) == 3 for face in faces)
+
+
+def test_a_union_with_a_hull_keeps_the_other_solid() -> None:
+    plate = _occt.cube([42.3, 5, 48.3]).translate([-21.15, 27.5, 0])
+    rib = _occt.hull(
+        _occt.cube([3.8, 14, 3.1]).translate([17.35, 19.5, 0]),
+        _occt.cube([3.8, 8, 0.01]).translate([17.35, 25.5, 48.29]),
+    )
+    overlap = (plate & rib).volume
+    assert overlap == pytest.approx(3.8 * 5 * 48.3, rel=1e-3)
+    assert (plate | rib).volume == pytest.approx(plate.volume + rib.volume - overlap, rel=1e-6)
+
+
+def test_a_union_of_unions_of_tangent_solids_is_whole() -> None:
+    capsules = chain(bend())
+    solid = _occt.union(*capsules)
+    _, faces = solid.mesh()
+    assert open_edges(faces) == 0
+    assert solid.volume == pytest.approx(2060.5, rel=1e-3)
+
+
+def test_a_retried_union_keeps_its_colors_and_placement() -> None:
+    capsules = [part.color("red").translate([0, 0, 100]) for part in chain(bend())]
+    solid = _occt.union(*capsules)
+    points, _, palette, _ = solid.mesh(color=True)
+    assert palette == [list(_occt.parse_color("red"))]
+    assert np.asarray(points)[:, 2].min() > 80
+    assert solid.volume == pytest.approx(2060.5, rel=1e-3)
+
+
+def test_a_boolean_opencascade_cannot_do_is_an_error_not_a_wrong_solid() -> None:
+    random.seed(5)
+    path = [(0.0, 0.0, 0.0)]
+    for _ in range(15):
+        path.append(tuple(c + random.uniform(-6, 12) for c in path[-1]))
+    try:
+        solid = _occt.union(*chain(path))
+    except BooleanError as error:
+        assert "union" in str(error)
+    else:  # a newer OpenCASCADE may manage it
+        assert solid.volume > 0.99 * sum(math.pi * 16 * math.dist(a, b) for a, b in pairwise(path))

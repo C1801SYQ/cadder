@@ -223,6 +223,9 @@ building blocks are in [`README.md`](README.md).
 - Circles are exact: **don't pass `fn=`** (deprecated; the PythonSCAD backend adds its own facets).
   The one exception is a regular polygon, `fn` up to 8: `cylinder(d=across_corners, h=t, fn=6)` is a
   hex nut.
+- A `cadder.cad.BooleanError` means OpenCASCADE cannot compute that boolean, usually because of
+  surfaces that are tangent or nearly coincide (a ball on the end of a rod of the same radius):
+  make one a little larger (0.001 mm) or move it.
 - Prefer the method style for transforms (`cube(...).rotate(...).translate(...)`): it
   reads in the order the operations happen. Note that this is the reverse of the
   OpenSCAD nesting order.
