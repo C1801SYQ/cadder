@@ -1,6 +1,6 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phases 1–3 done** (2026-12-11). Scope decisions are below; phases in §6.
+Status: **draft, refined; phases 1–4 done (FreeCAD B-rep deferred)** (2026-12-11). Scope decisions are below; phases in §6.
 
 **Decisions so far** (all but the build-time budget, §8)
 
@@ -150,7 +150,7 @@ comparison. It could still be the long-term direction *after* the facade migrati
    box, and a mesh distance between the two results for each fixture part and hardware class.
 3. **STEP export** (`cadder step`), parts then assemblies (done); tests read the file back with OCP
    (valid solids, names, colours, instance count).
-4. **Consumers on the OCCT backend:** VTK renders, studio, diff, cut list, FreeCAD export.
+4. **Consumers on the OCCT backend:** VTK renders, studio, diff, cut list, FreeCAD export (done, except FreeCAD's B-rep: §13).
 5. **Switch the default** to OCCT; migrate projects (imports, any 3D hull, `fn` assumptions);
    deprecate, then remove the PythonSCAD backend.
 6. **FEM from B-rep.** In steps, each with its own tests and a before/after table of verdicts:
@@ -309,3 +309,42 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
   solid valid, the instance and part names as labels.
 - Not done: assembly joints and motion (the FreeCAD export keeps them), STEP of a sub-assembly
   by path, units other than mm, colors by face on repeated-and-repainted instances beyond one color.
+
+## 13. Phase 4: done, except the FreeCAD B-rep
+
+- **Renders without the app.** `cadder render [NAMES] [--inspect]` on `CADDER_BACKEND=occt`
+  draws the meshes with VTK (`cadder.render_vtk`, offscreen, 1600×1200, perspective, the
+  app's background and the yellow it gives uncolored faces), from the camera angles of
+  `INSPECT_VIEWS`. The app's rotation convention, found by comparing silhouettes with the app's
+  own renders of the fixture's `slide` assembly: `(rx, 0, rz)` looks from `rx` degrees off the
+  vertical, the camera turned `rz` degrees counterclockwise about z from the front (-y), so the
+  app's "left" view looks from +x. Silhouette overlap (IoU) with the app: iso 0.96, iso_rear 0.97,
+  front, rear 0.96, top 0.97, left 0.91, right 0.93. VTK joins the `occt` extra.
+- **`cadder csg` and `preview.py`** stay PythonSCAD's: on `occt` the command says so. (RFC
+  decision 6: they go with PythonSCAD, in phase 5.)
+- **Studio, diff, cut list** needed no change: they use `mesh()` and `export()`, and the whole
+  suite passes on `occt`. Meshes are deterministic: three processes gave identical vertex
+  sets for a plate with 256 holes. The diff's snapshot subprocess exports with the backend that
+  built the solid (phase 3).
+- **Build time** (build and mesh, this machine): cadder's hardware gallery (40 solids: motors,
+  bearings, screws, profiles) takes 1.1 s on `occt` (0.9 s building, 0.2 s meshing; 27 k
+  triangles) against 0.06 s on PythonSCAD (10 k triangles); the fixture's assemblies 0.06 s
+  against 0.01 s. Within the proposed budget (§9); a real project's assemblies remain to be
+  measured in phase 5.
+- **FreeCAD export: deferred.** `cadder freecad` works on both backends as before, from STL
+  meshes. Giving the FCStd real B-rep solids needs the builder (which runs in FreeCAD's own
+  Python) to create `Part::Feature`s instead of `Mesh::Feature`s and `gui_document.xml` view-provider
+  prototypes for them; that file is only checked by opening the result in the FreeCAD GUI,
+  which a test run can't do. The STEP files of `cadder step` already open in FreeCAD with valid
+  solids (§12). To do with a GUI to check against.
+
+**A finding on the way: an FEM test is mesh-sensitive.** On `occt`,
+`tests/test_fem.py::test_a_part_sinks_into_an_elastic_seat_by_its_load_over_the_seat_stiffness[0.5]`
+(push-only seat with a 0.5 mm clearance) fails in most runs ("reactions … unbalance"), while it
+passes every time on PythonSCAD. It is not the backend's geometry: both write the same 8-vertex,
+12-triangle box, differing only in the diagonals of the faces and the vertex order. Feeding the
+`occt` STL to the analysis while PythonSCAD runs the rest reproduces it, and *the same file
+gives different reactions in each run* (2.4, 3.6, 24.7 N), so the contact solution is not
+repeatable on that mesh; the 0 mm clearance case always passes. A solver or meshing question
+for its own session (CLAUDE.md: start from a written problem statement), not something to work
+around here.

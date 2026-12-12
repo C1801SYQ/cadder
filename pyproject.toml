@@ -25,7 +25,7 @@ module-name = ["cadder", "cpsk_core", "pythonscad-stubs"]
 
 [project.optional-dependencies]
 diff = ["manifold3d>=3.0"]
-occt = ["build123d>=0.14", "cadquery-ocp-novtk>=8.0", "manifold3d>=3.0"]  # the OpenCASCADE geometry backend (CADDER_BACKEND=occt)
+occt = ["build123d>=0.14", "cadquery-ocp-novtk>=8.0", "manifold3d>=3.0", "vtk>=9.7"]  # the OpenCASCADE geometry backend (CADDER_BACKEND=occt)
 # cadder.fem: the mesher, the picture renderer and the installer of CalculiX (``cadder fem-setup``)
 fem = ["gmsh>=4.15", "manifold3d>=3.0", "py-rattler>=0.29", "pytetwild>=0.4.2", "vtk>=9.7"]
 photo = ["opencv-python-headless>=4.10", "pillow>=11", "pillow-heif>=0.20"]  # cadder.photo
@@ -100,7 +100,7 @@ ignore_errors = true
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["manifold3d", "OCP.*", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
+module = ["manifold3d", "OCP.*", "vtk", "vtk.*", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
 ignore_missing_imports = true
 
 # deptry (`make check`): every import is a declared dependency, every dependency is imported

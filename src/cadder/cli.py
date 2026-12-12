@@ -6,9 +6,9 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder check                 # design checks + key numbers
     cadder stl [NAMES]           # parts → stl/
     cadder step [NAMES]          # parts and assemblies → step/*.step (CADDER_BACKEND=occt)
-    cadder render [NAMES]        # parts + assemblies → renders/*.png (PythonSCAD app)
+    cadder render [NAMES]        # parts + assemblies → renders/*.png (the PythonSCAD app; VTK on occt)
     cadder render --inspect      # all views → renders/inspect/<name>_<view>.png
-    cadder csg NAME              # a part or assembly as OpenSCAD CSG (the PythonSCAD preview)
+    cadder csg NAME              # a part or assembly as OpenSCAD CSG (the PythonSCAD preview; not on occt)
     cadder part --list           # parts with profile, material and FEM state
     cadder part NAME [--json]    # a part's print/FEM properties (--json: for an FEM reviewer)
     cadder fem-status            # FEM state of every part, stale verdicts flagged
@@ -301,7 +301,7 @@ def _render_command(
     ] = False,
     pythonscad: PythonscadBinary = None,
 ) -> None:
-    """Render parts and assemblies to PNG (needs PythonSCAD)."""
+    """Render parts and assemblies to PNG (the PythonSCAD app, or VTK with CADDER_BACKEND=occt)."""
     project: Project = ctx.obj
     render_pngs(project, names, out, pythonscad, inspect, log=typer.echo)
 
