@@ -349,6 +349,10 @@ repeatable on that mesh; the 0 mm clearance case always passes. A solver or mesh
 for its own session (CLAUDE.md: start from a written problem statement), not something to work
 around here.
 
+**Fixed since** (`9f11185`, shevron/cadder#37): the first contact pass left the part unheld, so
+CalculiX solved a singular system and round-off decided the outcome. With the fix the whole suite
+passes on both backends.
+
 ## 14. Phase 5: occt is the default; PythonSCAD is deprecated
 
 - **Default.** `CADDER_BACKEND` defaults to `occt`; `build123d`, its OCCT wheels, `manifold3d` and
