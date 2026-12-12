@@ -32,11 +32,11 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo, BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools_WireExplorer
 from OCP.collections import List_TopoDS_Shape
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-from OCP.gp import gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Dir, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation
 from OCP.TopLoc import TopLoc_Location
@@ -473,8 +473,39 @@ def multmatrix(m: Sequence[Sequence[float]]) -> Any:
     raise NotImplementedError("use the method style: solid.align(matrix)")
 
 
-def rotate_extrude(*args: Any, **kwargs: Any) -> Solid:
-    raise NotImplementedError("rotate_extrude is not supported by the OCCT backend yet")
+def rotate_extrude(
+    sketch: Solid | Sequence[Solid],
+    angle: float = 360,
+    fn: int | None = None,
+    convexity: int | None = None,
+) -> Solid:
+    """A 2D sketch (or a list of them, united) revolved about the z axis, as OpenSCAD does it: the
+    sketch's x is the radius and its y becomes z; ``angle`` (degrees) is measured from +x,
+    counterclockwise (clockwise if negative), and 360 or more is a full turn. The sketch must lie
+    on one side of the axis (x ≥ 0, or x ≤ 0)."""
+    if _polygon_fn(fn):
+        raise NotImplementedError(
+            "a rotate_extrude of fn <= 8 (a polygonal turn) is not supported by the OCCT backend"
+        )
+    flat = sketch if isinstance(sketch, Solid) else union(*sketch)
+    bounds = flat.shape.bounding_box()
+    if bounds.min.X < -1e-6 and bounds.max.X > 1e-6:
+        raise ValueError(
+            f"rotate_extrude: the sketch must not cross the axis (x from {bounds.min.X:g} to {bounds.max.X:g})"
+        )
+    axis = gp_Ax1(_origin(), gp_Dir(0, 0, 1 if angle >= 0 else -1))
+    turn = math.radians(abs(angle))
+    solids = []
+    for face in flat.rotate([90, 0, 0]).shape.faces():  # the profile stands in the x-z plane
+        if turn >= math.tau - 1e-9:
+            revolved = BRepPrimAPI_MakeRevol(face.wrapped, axis)
+        else:
+            revolved = BRepPrimAPI_MakeRevol(face.wrapped, axis, turn)
+        solid = Shape.cast(revolved.Shape())
+        if solid.volume < 0:  # a profile left of the axis turns the solid inside out
+            solid = Shape.cast(solid.wrapped.Reversed())
+        solids.append(solid)
+    return Solid(solids[0] if len(solids) == 1 else Compound(solids))
 
 
 def paint(*args: Any, **kwargs: Any) -> Solid:

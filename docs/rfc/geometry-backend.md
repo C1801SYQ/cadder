@@ -287,7 +287,8 @@ What the port taught us (decisions for the later phases):
 - **Typing** follows the PythonSCAD stubs: `cadder.cad` declares its names from the PythonSCAD
   module under `TYPE_CHECKING`, and the OCCT backend matches that contract.
 - The `diff` snapshot subprocess exports with whichever backend built the solid.
-- Not supported yet: `rotate_extrude`, `linear_extrude` with `twist`/`scale`, `polygon(paths=)`,
+- Not supported yet (`rotate_extrude` was added after phase 5; a turn over 360° is one full turn,
+  where PythonSCAD overlaps the solid with itself): `linear_extrude` with `twist`/`scale`, `polygon(paths=)`,
   non-uniform `scale`, a polygonal cone, `align(objmat=)`; `str(solid)` (CSG text) has no
   equivalent, so `cadder render` and `cadder csg` need PythonSCAD until phase 4.
 

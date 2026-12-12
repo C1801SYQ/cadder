@@ -85,6 +85,31 @@ SOLIDS: dict[str, tuple[Build, float]] = {
         lambda m: m.hull(m.cube([4, 6, 1]), m.cube([6, 4, 1]).translate([-1, 1, 0])),
         1e-9,
     ),
+    "rotate_extrude": (lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), fn=256), 2e-3),
+    "rotate_extrude a quarter turn": (
+        lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), angle=90, fn=256),
+        2e-3,
+    ),
+    "rotate_extrude clockwise": (
+        lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), angle=-90, fn=256),
+        2e-3,
+    ),
+    "rotate_extrude left of the axis": (
+        lambda m: m.rotate_extrude(m.square([2, 3]).translate([-7, 0]), angle=90, fn=256),
+        2e-3,
+    ),
+    "rotate_extrude up to the axis": (lambda m: m.rotate_extrude(m.square([2, 3]), fn=256), 2e-3),
+    "rotate_extrude below y=0": (lambda m: m.rotate_extrude(m.square([1, 1]).translate([3, -4]), fn=256), 2e-3),
+    "rotate_extrude a list": (
+        lambda m: m.rotate_extrude([m.square(2).translate([5, 0]), m.square(1).translate([10, 0])], angle=90, fn=256),
+        2e-3,
+    ),
+    "rotate_extrude a cove": (  # a square less a circle: a fillet round a boss
+        lambda m: m.rotate_extrude(
+            m.square([4.01, 4]).translate([5.99, 0]) - m.circle(r=4, fn=256).translate([10, 4]), fn=256
+        ),
+        1e-2,
+    ),
     "chamfered offset": (
         lambda m: m.linear_extrude(m.square([36.3, 36.3], center=True).offset(delta=3, chamfer=True), height=10),
         1e-9,
@@ -256,3 +281,13 @@ def test_pythonscad_gives_round_shapes_without_fn_its_default_facets() -> None:
     assert len(_pythonscad.cylinder(d=10, h=1).mesh()[0]) == 2 * _pythonscad.DEFAULT_FN
     assert len(_pythonscad.cylinder(d=10, h=1, fn=6).mesh()[0]) == 12
     assert len(_pythonscad.circle(d=10).mesh()[0]) == _pythonscad.DEFAULT_FN
+
+
+def test_a_rotate_extrude_across_the_axis_is_an_error_on_occt() -> None:
+    with pytest.raises(ValueError, match="must not cross the axis"):
+        _occt.rotate_extrude(_occt.square([2, 3]).translate([-1, 0]))
+
+
+def test_a_rotate_extrude_beyond_a_full_turn_is_a_full_turn_on_occt() -> None:
+    profile = _occt.square([2, 3]).translate([5, 0])
+    assert _occt.rotate_extrude(profile, angle=450).volume == pytest.approx(math.pi * (7**2 - 5**2) * 3)
