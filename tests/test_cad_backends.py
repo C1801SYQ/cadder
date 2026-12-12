@@ -291,3 +291,102 @@ def test_a_rotate_extrude_across_the_axis_is_an_error_on_occt() -> None:
 def test_a_rotate_extrude_beyond_a_full_turn_is_a_full_turn_on_occt() -> None:
     profile = _occt.square([2, 3]).translate([5, 0])
     assert _occt.rotate_extrude(profile, angle=450).volume == pytest.approx(math.pi * (7**2 - 5**2) * 3)
+
+
+def two_squares(m: ModuleType, gap: float) -> object:
+    return m.union(m.square(10), m.square(10).translate([10 + gap, 0]))
+
+
+def dumbbell(m: ModuleType) -> object:
+    return m.union(m.square(10), m.square([10, 1]).translate([9, 4]), m.square(10).translate([18, 0]))
+
+
+# offsets that merge, split, fill or lose pieces of the outlines
+TOPOLOGY_OFFSETS: dict[str, Build] = {
+    "merges neighbors": lambda m: two_squares(m, 1).offset(r=1),
+    "merges neighbors with chamfers": lambda m: two_squares(m, 1).offset(delta=1, chamfer=True),
+    "fills a hole": lambda m: (m.square(20, center=True) - m.circle(d=2, fn=128)).offset(r=2),
+    "splits at a neck": lambda m: dumbbell(m).offset(delta=-1),
+    "splits at a neck with chamfers": lambda m: dumbbell(m).offset(delta=-1, chamfer=True),
+    "loses a thin tab": lambda m: m.union(m.square(20), m.square([8, 1]).translate([19, 9])).offset(r=-1),
+    "closes a mouth": lambda m: (
+        m.square(20, center=True) - m.square(10, center=True) - m.square([12, 1]).translate([0, -0.5])
+    ).offset(r=1),
+}
+
+
+@pytest.mark.parametrize("name", TOPOLOGY_OFFSETS)
+def test_offsets_that_change_the_outlines_agree(name: str) -> None:
+    mesh_based, exact = both(lambda m: m.linear_extrude(TOPOLOGY_OFFSETS[name](m), height=1))
+    assert stats(exact)[0] == pytest.approx(stats(mesh_based)[0], rel=5e-3)
+    assert exact.shape.is_valid
+
+
+def test_an_offset_that_leaves_nothing_is_empty() -> None:
+    assert _occt.circle(r=1).offset(r=-2).mesh() == []
+    assert _occt.square(2).offset(delta=-3).mesh() == []
+
+
+def test_a_simple_offset_keeps_exact_curves() -> None:
+    ring = (_occt.circle(r=10) - _occt.circle(r=4)).offset(r=1)
+    assert [e.geom_type.name for e in ring.shape.edges()] == ["CIRCLE"] * len(ring.shape.edges())
+    assert sum(f.area for f in ring.shape.faces()) == pytest.approx(math.pi * (11**2 - 3**2))
+
+
+CYLINDERS: dict[str, Build] = {
+    "positional radius": lambda m: m.cylinder(10, 5, fn=128),
+    "positional radii": lambda m: m.cylinder(10, 5, 3, fn=128),
+    "positional center": lambda m: m.cylinder(10, 5, 3, True, fn=128),
+    "equal diameters": lambda m: m.cylinder(h=5, d1=4, d2=4, fn=128),
+    "only r1": lambda m: m.cylinder(h=10, r1=4, fn=128),
+}
+
+
+@pytest.mark.parametrize("name", CYLINDERS)
+def test_cylinder_arguments_mean_the_same(name: str) -> None:
+    mesh_based, exact = both(CYLINDERS[name])
+    mesh_volume, mesh_low, mesh_high = stats(mesh_based)
+    volume, low, high = stats(exact)
+    assert volume == pytest.approx(mesh_volume, rel=2e-3)
+    np.testing.assert_allclose(low, mesh_low, atol=2e-2)
+    np.testing.assert_allclose(high, mesh_high, atol=2e-2)
+
+
+def test_a_cylinder_end_not_given_takes_r() -> None:
+    """OpenSCAD's rule (PythonSCAD ignores one of the two here)."""
+    cone = _occt.cylinder(h=5, r=3, r2=1)
+    assert cone.volume == pytest.approx(math.pi * 5 / 3 * (9 + 3 + 1))
+
+
+FUNCTION_FORMS: dict[str, Build] = {
+    "translate": lambda m: m.translate(m.cube([1, 2, 3]), [5, 0, 0]),
+    "mirror": lambda m: m.mirror(m.cube([1, 2, 3]).translate([5, 0, 0]), [1, 0, 0]),
+    "multmatrix": lambda m: m.multmatrix(m.cube([1, 2, 3]), [[1, 0, 0, 7], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]),
+}
+
+
+@pytest.mark.parametrize("name", FUNCTION_FORMS)
+def test_the_function_forms_agree(name: str) -> None:
+    mesh_based, exact = both(FUNCTION_FORMS[name])
+    for one, other in zip(stats(mesh_based), stats(exact), strict=True):
+        np.testing.assert_allclose(other, one, atol=1e-6)
+
+
+SQUARE_WITH_HOLE = "M0,0H20V20H0Z M5,5H15V15H5Z"
+SVG_SHAPES = {
+    "unfilled rectangle": ('<rect width="20" height="20" fill="none" stroke="#000"/>', 400),
+    "unfilled path with a hole": (f'<path style="fill:none;stroke:#000" d="{SQUARE_WITH_HOLE}"/>', 300),
+    "overlapping elements": ('<rect width="20" height="20"/><rect x="10" width="20" height="20"/>', 600),
+    "nested elements": ('<rect width="20" height="20"/><rect x="5" y="5" width="10" height="10"/>', 400),
+    "an unfilled open line is no area": ('<rect width="2" height="2"/><path fill="none" d="M5,5L9,5L9,9"/>', 4),
+}
+
+
+@pytest.mark.parametrize("name", SVG_SHAPES)
+def test_every_closed_svg_outline_is_filled_and_united(name: str, tmp_path) -> None:
+    body, area = SVG_SHAPES[name]
+    svg = tmp_path / "sketch.svg"
+    svg.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">{body}</svg>'
+    )
+    assert outline_area(_occt.osimport(str(svg)))[0] == pytest.approx(area, rel=1e-6)

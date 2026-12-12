@@ -85,6 +85,7 @@ def write_step(root: StepNode, path: str | Path) -> None:
             solid = Solid(copy).color(node.color)
         key = (node.key if node.key is not None else id(node.solid), node.color)
         if key not in parts:
+            solid = solid.baked()
             label = shapes.AddShape(solid.shape.wrapped, False)
             _name(label, node.product or node.name)
             for face in solid.shape.faces():

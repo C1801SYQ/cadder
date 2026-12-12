@@ -80,6 +80,7 @@ def export_steps(
     parts, assemblies = project.parts(), project.assemblies()
     default = [*(n for n, p in parts.items() if p.kind.made), *(n for n in assemblies if n not in parts)]
     default += [n for n in assemblies if n in parts]  # (a name that is both: its part and its assembly)
+    default = list(dict.fromkeys(default))  # once each: a name's part and assembly are written together
     out_dir = out_dir or project.path("step")
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []

@@ -40,6 +40,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
 
 from cadder.cad._step import StepNode
 
@@ -169,6 +170,16 @@ class Solid:
             if _key(old) in self._colors
         }
 
+    def baked(self) -> Solid:
+        """The same solid with its placement applied to the geometry. A moved shape only refers
+        to its geometry, and a STEP file then loses the colors of its faces."""
+        location = self.shape.wrapped.Location()
+        if location.IsIdentity():
+            return self
+        unmoved = self.shape.wrapped.Located(TopLoc_Location())
+        copied = Shape.cast(BRepBuilderAPI_Transform(unmoved, location.Transformation(), True).Shape())
+        return Solid(copied, self._carry(copied), flat=self.flat)
+
     def translate(self, v: Vec) -> Solid:
         """Moved by the vector ``v`` (mm)."""
         matrix = np.eye(4)
@@ -225,15 +236,14 @@ class Solid:
         ``chamfer`` they are cut at distance ``delta`` from the original corner)."""
         if not self.flat:
             raise ValueError("offset is for 2D sketches")
-        grown = []
-        for face in self.shape.faces():
-            if chamfer:
-                if delta is None:
-                    raise ValueError("chamfer needs delta")
-                grown.append(_chamfered_offset(face, delta))
-            else:
-                grown.append(_offset_face(face, r, delta))
-        return Solid(_compound(grown), flat=True)
+        if chamfer and delta is None:
+            raise ValueError("chamfer needs delta")
+        amount = delta if chamfer or r is None else r
+        if amount is None:
+            raise ValueError("offset needs r or delta")
+        if chamfer and amount > 0:  # (a shrunk sketch has no convex corner to cut)
+            return _union_faces([_chamfered_offset(face, amount) for face in self.shape.faces()])
+        return _offset_sketch(self, amount, round_corners=r is not None and not chamfer)
 
     # --- colors --------------------------------------------------------------------------------
 
@@ -390,32 +400,33 @@ def cube(size: float | Vec = 1, center: bool = False) -> Solid:
 
 def cylinder(
     h: float = 1,
-    r: float | None = None,
     r1: float | None = None,
     r2: float | None = None,
+    center: bool = False,
+    r: float | None = None,
     d: float | None = None,
     d1: float | None = None,
     d2: float | None = None,
-    center: bool = False,
     fn: int | None = None,
 ) -> Solid:
-    """A cylinder or cone along +z from the origin (``center``: centered on it); ``d1``/``d2`` or
-    ``r1``/``r2`` are the radii of the two ends."""
+    """A cylinder or cone along +z from the origin (``center``: centered on it), with OpenSCAD's
+    arguments: ``r1``/``d1`` and ``r2``/``d2`` are the radii of the two ends, each taking
+    ``r``/``d`` when not given. Without those, the bottom radius is 1 and the top one equals
+    the bottom one."""
     sides = _polygon_fn(fn)
-    if d1 is not None or d2 is not None or r1 is not None or r2 is not None:
+    both_ends = r if r is not None else (d / 2 if d is not None else None)
+    start = r1 if r1 is not None else (d1 / 2 if d1 is not None else both_ends)
+    start = 1.0 if start is None else start
+    end = r2 if r2 is not None else (d2 / 2 if d2 is not None else both_ends)
+    end = start if end is None else end
+    if math.isclose(start, end):  # OpenCASCADE takes no cone with equal radii
+        if sides:
+            return linear_extrude(Solid(_regular_polygon(start, sides), flat=True), height=h, center=center)
+        shape = BSolid.make_cylinder(start, h)
+    else:
         if sides:
             raise NotImplementedError("a polygonal cone is not supported by the OCCT backend")
-        start = r1 if r1 is not None else (d1 / 2 if d1 is not None else None)
-        end = r2 if r2 is not None else (d2 / 2 if d2 is not None else None)
-        if start is None or end is None:
-            raise ValueError("a cone needs both its end radii")
         shape = BSolid.make_cone(start, end, h)
-    else:
-        radius = r if r is not None else (d / 2 if d is not None else 1.0)
-        if sides:
-            solid = linear_extrude(Solid(_regular_polygon(radius, sides), flat=True), height=h, center=center)
-            return solid
-        shape = BSolid.make_cylinder(radius, h)
     solid = Solid(shape)
     return solid.translate([0, 0, -h / 2]) if center else solid
 
@@ -461,16 +472,19 @@ def union(*objects: Solid | Sequence[Solid]) -> Solid:
     return flat[0] | flat[1:] if len(flat) > 1 else flat[0]
 
 
-def translate(v: Vec) -> Any:
-    raise NotImplementedError("use the method style: solid.translate(v)")
+def translate(objects: Solid | Sequence[Solid], v: Vec) -> Solid:
+    """``objects`` (united) moved by the vector ``v``: the function form of :meth:`Solid.translate`."""
+    return union(objects).translate(v)
 
 
-def mirror(v: Vec) -> Any:
-    raise NotImplementedError("use the method style: solid.mirror(v)")
+def mirror(objects: Solid | Sequence[Solid], v: Vec) -> Solid:
+    """``objects`` (united) mirrored: the function form of :meth:`Solid.mirror`."""
+    return union(objects).mirror(v)
 
 
-def multmatrix(m: Sequence[Sequence[float]]) -> Any:
-    raise NotImplementedError("use the method style: solid.align(matrix)")
+def multmatrix(objects: Solid | Sequence[Solid], m: Sequence[Sequence[float]]) -> Solid:
+    """``objects`` (united) moved by the 4×4 matrix ``m``, as :meth:`Solid.align` does."""
+    return union(objects).align(m)
 
 
 def rotate_extrude(
@@ -571,19 +585,91 @@ def _hull3d(items: list[Solid]) -> Solid:
 # --- offsets ------------------------------------------------------------------------------------
 
 
-def _offset_face(face: Face, r: float | None, delta: float | None) -> Shape:
-    """``face`` grown by ``r`` (round corners) or ``delta`` (sharp corners)."""
+def _offset_sketch(sketch: Solid, amount: float, *, round_corners: bool) -> Solid:
+    """``sketch`` grown by ``amount`` (shrunk if negative): exact curves where no outline merges,
+    splits or loses a piece, and polygons (Clipper's, as OpenSCAD makes them) where one does.
+    OpenCASCADE's wire offset fails or crashes on those, so Clipper says beforehand."""
+    faces = sketch.shape.faces()
+    if amount == 0 or not faces:
+        return sketch
+    grown = _clipper_offset(_cross_section(sketch.shape), amount, round_corners)
+    if _keeps_outlines(sketch.shape, amount):
+        try:
+            exact = _union_faces([_offset_face(face, amount, round_corners) for face in faces])
+        except Exception:  # OpenCASCADE gave up: the polygons will do
+            pass
+        else:
+            if _same_area(exact.shape, grown):
+                return exact
+    return _sketch_from_polygons(grown)
+
+
+def _union_faces(faces: Sequence[Shape]) -> Solid:
+    """The faces as one sketch, overlapping ones merged."""
+    if not faces:
+        return Solid(Compound([]), flat=True)
+    return union([Solid(face, flat=True) for face in faces])
+
+
+def _cross_section(shape: Shape) -> Any:
+    """A sketch as Clipper's polygons."""
+    import manifold3d
+
+    return manifold3d.CrossSection([np.asarray(o) for o in _outlines(shape)], manifold3d.FillRule.Positive)
+
+
+def _clipper_offset(section: Any, amount: float, round_corners: bool) -> Any:
+    import manifold3d
+
+    join = manifold3d.JoinType.Round if round_corners else manifold3d.JoinType.Miter
+    # facets per turn that keep a rounded corner within the outline tolerance
+    segments = max(16, math.ceil(math.pi / math.acos(1 - min(OUTLINE_TOLERANCE / abs(amount), 0.5))))
+    return section.offset(amount, join, miter_limit=1e6, circular_segments=segments)
+
+
+def _keeps_outlines(shape: Shape, amount: float) -> bool:
+    """Whether offsetting by ``amount`` leaves every outline and hole in one piece, none of them
+    merged or new, and nothing lost: offsetting back with sharp corners restores the area."""
+    section = _cross_section(shape)
+    there = _clipper_offset(section, amount, False)
+    outlines = _outlines(shape)
+    if there.num_contour() != len(outlines):
+        return False
+    back = _clipper_offset(there, -amount, False)
+    slack = OUTLINE_TOLERANCE * _outline_length(outlines)
+    return bool(back.num_contour() == len(outlines) and abs(back.area() - section.area()) <= slack)
+
+
+def _same_area(shape: Shape, section: Any) -> bool:
+    """Whether the exact sketch ``shape`` covers what Clipper says it should."""
+    slack = 2 * OUTLINE_TOLERANCE * _outline_length(_outlines(shape))
+    return bool(abs(sum(float(face.area) for face in shape.faces()) - section.area()) <= slack)
+
+
+def _outline_length(outlines: Sequence[Sequence[Sequence[float]]]) -> float:
+    return sum(math.dist(a, b) for o in outlines for a, b in zip(o, [*o[1:], o[0]], strict=True))
+
+
+def _sketch_from_polygons(section: Any) -> Solid:
+    """Clipper's polygons as a sketch: one face per outline, with its holes."""
+    faces = []
+    for part in section.decompose():
+        polygons = sorted(part.to_polygons(), key=_signed_area, reverse=True)  # the outline first
+        if not polygons:  # an offset that leaves nothing
+            continue
+        wires = [Wire.make_polygon([(float(x), float(y), 0.0) for x, y in p], close=True) for p in polygons]
+        faces.append(_upward(Face(wires[0], wires[1:]) if len(wires) > 1 else Face(wires[0])))
+    return Solid(_compound(faces) if faces else Compound([]), flat=True)
+
+
+def _offset_face(face: Face, amount: float, round_corners: bool) -> Shape:
+    """``face`` grown by ``amount``, its corners rounded or sharp."""
     from build123d import Kind
 
-    amount, kind = (r, Kind.ARC) if r is not None else (delta, Kind.INTERSECTION)
-    if amount is None:
-        raise ValueError("offset needs r or delta")
+    kind = Kind.ARC if round_corners else Kind.INTERSECTION
     outer = face.outer_wire().offset_2d(amount, kind=kind)
-    grown = Face(outer)
     holes = [inner.offset_2d(-amount, kind=kind) for inner in face.inner_wires()]
-    if holes:
-        grown = Face(outer, holes)
-    return _upward(grown)
+    return _upward(Face(outer, holes) if holes else Face(outer))
 
 
 def _chamfered_offset(face: Face, delta: float) -> Shape:
@@ -665,22 +751,37 @@ def _polygon_points(wire: Wire) -> list[tuple[float, float]]:
 
 
 def osimport(path: str, fn: int | None = None) -> Solid:
-    """A 2D sketch from an SVG file: 1 user unit = 1 mm, the viewBox's bottom-left corner is the origin."""
+    """A 2D sketch from an SVG file: 1 user unit = 1 mm, the viewBox's bottom-left corner is the
+    origin. Every closed outline is a filled area however it is painted (an unclosed one only if
+    it is filled); sub-paths of one element cut holes, and separate elements are united."""
     _polygon_fn(fn)
     if Path(path).suffix.lower() != ".svg":
         raise ValueError(f"osimport reads SVG files here, not {Path(path).suffix}")
-    faces = [_upward(item) for item in _import_svg(path) if isinstance(item, Face)]
+    faces = _import_svg(path)
     if not faces:
-        raise ValueError(f"{path} has no filled shapes")
-    sketch = Solid(_compound(faces), flat=True)
+        raise ValueError(f"{path} has no closed shapes")
+    sketch = _union_faces(faces)
     factor = _svg_scale()
     return sketch.scale(1 / factor) if abs(factor - 1) > 1e-12 else sketch
 
 
-def _import_svg(path: str) -> list[Shape]:
-    from build123d import import_svg
+def _import_svg(path: str) -> list[Face]:
+    """The areas of an SVG's elements, y up from the bottom of the viewBox."""
+    from ocpsvg.ocp import faces_from_wire_soup
+    from ocpsvg.svg import wires_from_svg_document
 
-    return list(import_svg(path))
+    document = wires_from_svg_document(path, metadata_factory=None)
+    upward = gp_Trsf()  # SVG's y points down: y → height − y
+    upward.SetValues(1, 0, 0, 0, 0, -1, 0, document.viewbox.height, 0, 0, 1, 0)
+    faces = []
+    for wires, is_filled, _ in document:
+        outlines = [w for w in wires if is_filled or BRep_Tool.IsClosed_s(w)]
+        if not outlines:
+            continue
+        for face in faces_from_wire_soup(outlines):
+            moved = BRepBuilderAPI_Transform(face, upward, True).Shape()
+            faces.append(_upward(Face(TopoDS.Face(moved))))
+    return faces
 
 
 @functools.cache

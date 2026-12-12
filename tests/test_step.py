@@ -143,3 +143,21 @@ def test_the_pythonscad_backend_says_what_it_needs(tmp_path: Path) -> None:
     result = run_step("plate", out=tmp_path, backend="pythonscad")
     assert result.returncode != 0
     assert "CADDER_BACKEND=occt" in result.stderr + result.stdout
+
+
+@pytest.mark.parametrize("repaint", [None, "Red"])
+def test_a_moved_part_keeps_its_name_and_colors(repaint: str | None, tmp_path: Path) -> None:
+    solid = _occt.cube([2, 3, 4]).color("Red").rotate([30, 0, 0]).translate([20, 0, 0])
+    _occt.export_step(StepNode("moved", solid, color=repaint), str(tmp_path / "moved.step"))
+    part = _occt_step.read_step(tmp_path / "moved.step")
+    assert (part.name, part.product, part.children) == ("moved", "moved", [])
+    assert part.colors == {(1.0, 0.0, 0.0)}
+    assert part.volume == pytest.approx(24)
+
+
+def test_each_step_file_is_written_once(tmp_path: Path) -> None:
+    result = run_step(out=tmp_path, backend="occt")
+    assert result.returncode == 0, result.stderr
+    wrote = [line for line in result.stdout.splitlines() if line.startswith("wrote ")]
+    assert any("sled_assembly.step" in line for line in wrote)  # sled is both a part and an assembly
+    assert len(wrote) == len(set(wrote))

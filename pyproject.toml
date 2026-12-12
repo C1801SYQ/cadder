@@ -15,6 +15,7 @@ dependencies = [
     "cadquery-ocp-novtk>=8.0",
     "manifold3d>=3.0",  # hulls of 3D solids, mesh repair
     "numpy>=2",
+    "ocpsvg>=0.7",  # SVG outlines as OpenCASCADE faces (cadder.cad)
     "planegcs>=0.9.6",  # FreeCAD's sketch solver (CPSK); macOS builds it from source: brew install eigen boost
     "rectpack>=0.2.2",
     "reportlab>=5.1.2",
@@ -107,7 +108,7 @@ ignore_errors = true
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["manifold3d", "OCP.*", "vtk", "vtk.*", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
+module = ["manifold3d", "ocpsvg.*", "OCP.*", "vtk", "vtk.*", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
 ignore_missing_imports = true
 
 # deptry (`make check`): every import is a declared dependency, every dependency is imported

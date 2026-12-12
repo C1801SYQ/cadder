@@ -20,8 +20,8 @@ Status: **draft, refined; phases 1–4 done (FreeCAD B-rep deferred), phase 5 ha
 7. **Parity tolerances are per part class**, documented with the tests: tight for flat and
    boxy parts (volume ±0.1 %), looser for round-heavy hardware, where exact circles differ
    from 64-gons by design.
-8. **Migration order:** the fixture project proves the backend; plotzker (cadder's first
-   project) migrates first; the owner accepts its FEM re-baseline.
+8. **Migration order:** the fixture project proves the backend; the first project built on
+   cadder migrates first; the owner accepts its FEM re-baseline.
 
 ## 1. Goal
 
@@ -367,7 +367,7 @@ passes on both backends.
   far finer than the mesher was used to.
 - **New projects** depend on cadder alone (no `pythonscad`, no `preview.py`: the studio is the
   preview), and their ruff config bans `build123d` too.
-- **Left of phase 5:** migrate plotzker (imports, `fn=`, the FEM re-baseline the owner accepts),
+- **Left of phase 5:** migrate the first project (imports, `fn=`, the FEM re-baseline the owner accepts),
   then remove the PythonSCAD backend: `cadder.cad._pythonscad`, the stubs, the CSG renders and
   `cadder csg`, the `pythonscad` extra and the CI job. The facade's types still come from the
   PythonSCAD stubs; they move into `cadder.cad` then.
