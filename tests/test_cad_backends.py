@@ -249,3 +249,10 @@ def test_svg_sketches_agree(tmp_path) -> None:
     assert area_b == pytest.approx(area_a, rel=2e-3)
     assert low_b == pytest.approx(low_a, abs=1e-3)
     assert high_b == pytest.approx(high_a, abs=1e-3)
+
+
+def test_pythonscad_gives_round_shapes_without_fn_its_default_facets() -> None:
+    """The hardware names no ``fn``; on the PythonSCAD backend it stays as smooth as before."""
+    assert len(_pythonscad.cylinder(d=10, h=1).mesh()[0]) == 2 * _pythonscad.DEFAULT_FN
+    assert len(_pythonscad.cylinder(d=10, h=1, fn=6).mesh()[0]) == 12
+    assert len(_pythonscad.circle(d=10).mesh()[0]) == _pythonscad.DEFAULT_FN

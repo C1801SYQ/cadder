@@ -149,7 +149,7 @@ class EndstopBoard(Hardware):
         spec = self.spec
         length, width, thickness = spec.pcb
         holes = [
-            cylinder(d=spec.hole_dia, h=thickness + 2, fn=16).translate([su * spec.hole_pitch / 2, spec.hole_v, -1])
+            cylinder(d=spec.hole_dia, h=thickness + 2).translate([su * spec.hole_pitch / 2, spec.hole_v, -1])
             for su in (-1, 1)
         ]
         pcb = (cube([width, length, thickness]).translate([-width / 2, -length, 0]) - holes).color("Black")

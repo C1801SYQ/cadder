@@ -137,8 +137,8 @@ class SocketHeadScrew(Hardware):
 
     def build(self) -> Solid:
         metric_size = metric(self.size)
-        head = cylinder(d=metric_size.head_dia, h=metric_size.head_height, fn=24)
-        shank = cylinder(d=self.size, h=self.length, fn=16).translate([0, 0, -self.length])
+        head = cylinder(d=metric_size.head_dia, h=metric_size.head_height)
+        shank = cylinder(d=self.size, h=self.length).translate([0, 0, -self.length])
         return (head | shank).color("DimGray")
 
     def standard_handles(self) -> dict[str, HandleSet]:
@@ -182,8 +182,8 @@ class LowHeadScrew(SocketHeadScrew):
         return ("LHCS", "DIN7984", self.spec, self.grade)
 
     def build(self) -> Solid:
-        head = cylinder(d=metric(self.size).head_dia, h=self.head_height, fn=24)
-        shank = cylinder(d=self.size, h=self.length, fn=16).translate([0, 0, -self.length])
+        head = cylinder(d=metric(self.size).head_dia, h=self.head_height)
+        shank = cylinder(d=self.size, h=self.length).translate([0, 0, -self.length])
         return (head | shank).color("DimGray")
 
 
@@ -224,8 +224,8 @@ class CountersunkScrew(Hardware):
 
     def build(self) -> Solid:
         head_height = (self.head_dia - self.size) / 2
-        head = cylinder(d1=self.size, d2=self.head_dia, h=head_height, fn=24).translate([0, 0, -head_height])
-        shank = cylinder(d=self.size, h=self.length - head_height + 0.01, fn=16).translate([0, 0, -self.length])
+        head = cylinder(d1=self.size, d2=self.head_dia, h=head_height).translate([0, 0, -head_height])
+        shank = cylinder(d=self.size, h=self.length - head_height + 0.01).translate([0, 0, -self.length])
         return (head | shank).color("DimGray")
 
     def standard_handles(self) -> dict[str, HandleSet]:
@@ -259,7 +259,7 @@ class HexNut(Hardware):
     def build(self) -> Solid:
         metric_size = metric(self.size)
         body = cylinder(d=metric_size.nut_across_corners, h=metric_size.nut_height, fn=6)
-        bore = cylinder(d=self.size, h=metric_size.nut_height + 2, fn=16).translate([0, 0, -1])
+        bore = cylinder(d=self.size, h=metric_size.nut_height + 2).translate([0, 0, -1])
         return (body - bore).color("Silver")
 
     def standard_handles(self) -> dict[str, HandleSet]:
@@ -287,8 +287,8 @@ class Washer(Hardware):
 
     def build(self) -> Solid:
         metric_size = metric(self.size)
-        body = cylinder(d=metric_size.washer_outer_dia, h=metric_size.washer_thickness, fn=24)
-        bore = cylinder(d=self.size + 0.3, h=3, fn=16).translate([0, 0, -1])
+        body = cylinder(d=metric_size.washer_outer_dia, h=metric_size.washer_thickness)
+        bore = cylinder(d=self.size + 0.3, h=3).translate([0, 0, -1])
         return (body - bore).color("Silver")
 
     def standard_handles(self) -> dict[str, HandleSet]:
@@ -319,7 +319,7 @@ class TNut(Hardware):
 
     def build(self) -> Solid:
         plate = cube([11, 9.5, self.thickness]).translate([-5.5, -4.75, -self.thickness])
-        bore = cylinder(d=self.size, h=self.thickness + 2, fn=16).translate([0, 0, -self.thickness - 1])
+        bore = cylinder(d=self.size, h=self.thickness + 2).translate([0, 0, -self.thickness - 1])
         return (plate - bore).color("Silver")
 
     def standard_handles(self) -> dict[str, HandleSet]:
@@ -360,8 +360,8 @@ class Spring(Hardware):
         return ("COMP", *self.spec.split())
 
     def build(self) -> Solid:
-        outer = cylinder(d=self.outer_dia, h=self.length, fn=32)
-        inner = cylinder(d=self.inner_dia, h=self.length + 2, fn=32).translate([0, 0, -1])
+        outer = cylinder(d=self.outer_dia, h=self.length)
+        inner = cylinder(d=self.inner_dia, h=self.length + 2).translate([0, 0, -1])
         return (outer - inner).color("SteelBlue")
 
     def standard_handles(self) -> dict[str, HandleSet]:

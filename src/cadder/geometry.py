@@ -18,10 +18,10 @@ from cadder.types import Axis, Vec3
 if TYPE_CHECKING:
     from cadder.cad import Solid
 
-#: Facets for round features (OpenSCAD ``$fn``) in rendered output. ``CADDER_FN`` lowers it
-#: for the FEM meshes (64-facet holes make the mesher choke).
+#: **Deprecated:** facets of round features on the PythonSCAD backend (which now uses them for any
+#: round shape without ``fn``); the OCCT backend's circles are exact. Kept for projects that pass
+#: ``fn=FN_HOLE`` until they have migrated.
 FN = int(os.environ.get("CADDER_FN", "64"))
-#: Facets for holes. Kept separate so holes can be tuned independently.
 FN_HOLE = FN
 #: Overlap used to keep boolean operations clean (no coplanar faces).
 EPS = 0.01
@@ -113,7 +113,7 @@ def teardrop(dia: float) -> Solid:
 
     A circle with a 45° point toward +Y, in the XY plane. Rotate it into place.
     """
-    return circle(d=dia, fn=FN_HOLE) | square([dia / 2, dia / 2]).rotate([0, 0, 45])
+    return circle(d=dia) | square([dia / 2, dia / 2]).rotate([0, 0, 45])
 
 
 def teardrop_x(dia: float, length: float) -> Solid:

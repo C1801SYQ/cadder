@@ -67,4 +67,4 @@ def test_the_occt_backend_is_selectable() -> None:
 
 
 def test_the_backend_follows_the_environment() -> None:
-    assert os.environ.get("CADDER_BACKEND", "pythonscad") == cad.BACKEND
+    assert os.environ.get("CADDER_BACKEND", "occt") == cad.BACKEND

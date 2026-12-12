@@ -4,7 +4,7 @@
 (`Project.freecad_assemblies`) into `freecad/<name>.FCStd`, a FreeCAD 1.x Assembly whose parts
 can be dragged along their joints. The project derives an assembly from an assembly model, or
 defines one by hand in plain Python (`cadder.freecad.model`); cadder exports and builds it. Needs FreeCAD 1.x for the build
-(`freecadcmd`, found in `CADDER_FREECAD_BIN_DIR`); the export needs only PythonSCAD.
+(`freecadcmd`, found in `CADDER_FREECAD_BIN_DIR`); the export needs only cadder.
 
 ## From an assembly model
 

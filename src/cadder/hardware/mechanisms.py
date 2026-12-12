@@ -16,8 +16,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cylinder, sphere
-
+from cadder.cad import cylinder, sphere
 from cadder.component import HandleSet
 from cadder.geometry import box
 from cadder.handles import Handle, face_handle
@@ -25,10 +24,7 @@ from cadder.hardware.model import DOWN, UP, Hardware, axial_handle
 from cadder.naming import num
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
-
-#: Facets of the round parts.
-_FN = 48
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)
@@ -90,7 +86,7 @@ class ConstantForceSpring(Hardware):
     def build(self) -> Solid:
         r = self.outer_dia / 2
         w = self.width
-        coil = cylinder(r=r, h=w, center=True, fn=_FN) - cylinder(d=self.drum_dia, h=w + 2, center=True, fn=_FN)
+        coil = cylinder(r=r, h=w, center=True) - cylinder(d=self.drum_dia, h=w + 2, center=True)
         tail = box(r - self.thickness, 0, -w / 2, r, r, w / 2)
         return (coil | tail).color("SteelBlue")
 
@@ -149,8 +145,8 @@ class RotaryDamper(Hardware):
         return self.body_length + self.shaft_length
 
     def build(self) -> Solid:
-        body = cylinder(d=self.body_dia, h=self.body_length, fn=_FN)
-        shaft = cylinder(d=self.shaft_dia, h=self.shaft_length, fn=24).translate([0, 0, self.body_length])
+        body = cylinder(d=self.body_dia, h=self.body_length)
+        shaft = cylinder(d=self.shaft_dia, h=self.shaft_length).translate([0, 0, self.body_length])
         return (body | shaft).color("DimGray")
 
     def standard_handles(self) -> dict[str, HandleSet]:
@@ -207,10 +203,10 @@ class LevelingFoot(Hardware):
         pad_top = self.base_height * 0.4
         ball_r = min(self.thread * 0.8, (self.base_height - pad_top) / 2)
         center = self.base_height - ball_r
-        pad = cylinder(d=self.base_dia, h=pad_top, fn=_FN)
-        cup = cylinder(d=self.base_dia * 0.8, h=center - pad_top + 0.01, fn=_FN).translate([0, 0, pad_top - 0.01])
-        ball = sphere(r=ball_r, fn=24).translate([0, 0, center])
-        stud = cylinder(d=self.thread, h=self.stud_length, fn=24).translate([0, 0, self.base_height - 0.01])
+        pad = cylinder(d=self.base_dia, h=pad_top)
+        cup = cylinder(d=self.base_dia * 0.8, h=center - pad_top + 0.01).translate([0, 0, pad_top - 0.01])
+        ball = sphere(r=ball_r).translate([0, 0, center])
+        stud = cylinder(d=self.thread, h=self.stud_length).translate([0, 0, self.base_height - 0.01])
         return (pad | cup | ball | stud).color("Silver")
 
     def standard_handles(self) -> dict[str, HandleSet]:

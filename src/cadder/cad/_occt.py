@@ -45,8 +45,8 @@ from cadder.cad._step import StepNode
 
 #: Linear tolerance (mm) of the triangulation behind :meth:`Solid.mesh` and the STL export
 MESH_TOLERANCE = float(os.environ.get("CADDER_MESH_TOL", "0.01"))
-#: Angular tolerance (radians) of the same
-MESH_ANGLE = 0.2
+#: Angular tolerance (radians) of the same: about the angle between neighboring facets of a circle
+MESH_ANGLE = float(os.environ.get("CADDER_MESH_ANGLE", "0.2"))
 #: Tolerance (mm) of the 2D outlines :meth:`Solid.mesh` returns for a sketch
 OUTLINE_TOLERANCE = 0.0005
 

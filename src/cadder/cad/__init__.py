@@ -6,15 +6,16 @@ enforces it). The names, arguments and units are those of PythonSCAD: millimeter
 ``center=``, ``d=``/``r=``, ``rotate`` as OpenSCAD's X-then-Y-then-Z Euler angles,
 ``.align(4×4 matrix)``.
 
-The backend is chosen by ``$CADDER_BACKEND``: ``pythonscad`` (default; meshes) or ``occt``
-(OpenCASCADE through build123d; exact solids, needs the ``occt`` extra). The RFC is
-``docs/rfc/geometry-backend.md``.
+The backend is chosen by ``$CADDER_BACKEND``: ``occt`` (default: OpenCASCADE through build123d,
+exact solids) or ``pythonscad`` (meshes; **deprecated**, needs the ``pythonscad`` extra and goes
+once projects have migrated). The RFC is ``docs/rfc/geometry-backend.md``.
 """
 
 import os
+import warnings
 from typing import TYPE_CHECKING
 
-BACKEND = os.environ.get("CADDER_BACKEND", "pythonscad")
+BACKEND = os.environ.get("CADDER_BACKEND", "occt")
 
 if TYPE_CHECKING:
     # the types are the contract of PythonSCAD's API (pythonscad-stubs); the other backend follows it
@@ -40,6 +41,11 @@ if TYPE_CHECKING:
         union,
     )
 elif BACKEND == "pythonscad":
+    warnings.warn(
+        "CADDER_BACKEND=pythonscad is deprecated: the occt backend is the default and the only one that will stay",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     from cadder.cad._pythonscad import (
         Solid,
         StepNode,

@@ -1,12 +1,12 @@
 """The PythonSCAD backend: the only module of cadder that imports ``pythonscad``."""
 
-from typing import TYPE_CHECKING
+import os
+from typing import TYPE_CHECKING, Any
 
+from pythonscad import circle as _circle
 from pythonscad import (
-    circle,
     color,
     cube,
-    cylinder,
     hull,
     linear_extrude,
     mirror,
@@ -14,14 +14,41 @@ from pythonscad import (
     osimport,
     polygon,
     rotate_extrude,
-    sphere,
     square,
     translate,
     union,
 )
+from pythonscad import cylinder as _cylinder
 from pythonscad import export as _export
+from pythonscad import sphere as _sphere
 
 from cadder.cad._step import StepNode
+
+#: Facets of a round shape that names none: parts and hardware leave ``fn`` out, as the OCCT
+#: backend's circles are exact (``CADDER_FN`` lowers it, as for :data:`cadder.geometry.FN`)
+DEFAULT_FN = int(os.environ.get("CADDER_FN", "64"))
+
+
+def _faceted(make: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Solid:
+    if kwargs.get("fn") is None:
+        kwargs["fn"] = DEFAULT_FN
+    solid: Solid = make(*args, **kwargs)
+    return solid
+
+
+def circle(*args: Any, **kwargs: Any) -> Solid:
+    """A 2D circle of ``fn`` facets (default :data:`DEFAULT_FN`)."""
+    return _faceted(_circle, args, kwargs)
+
+
+def cylinder(*args: Any, **kwargs: Any) -> Solid:
+    """A cylinder or cone of ``fn`` facets (default :data:`DEFAULT_FN`)."""
+    return _faceted(_cylinder, args, kwargs)
+
+
+def sphere(*args: Any, **kwargs: Any) -> Solid:
+    """A sphere of ``fn`` facets (default :data:`DEFAULT_FN`)."""
+    return _faceted(_sphere, args, kwargs)
 
 
 def export_step(root: StepNode, path: str) -> None:

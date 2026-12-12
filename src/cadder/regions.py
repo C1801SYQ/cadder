@@ -15,7 +15,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from cadder.cad import cube, cylinder
-from cadder.geometry import FN_HOLE
 from cadder.types import Vec3
 
 if TYPE_CHECKING:
@@ -176,9 +175,9 @@ class Cylinder:
     def solid(self) -> Solid:
         """The region as a solid, for checking that it touches the part."""
         length = 2 * self.half_length
-        body = cylinder(d=2 * self.radius, h=length, fn=FN_HOLE)
+        body = cylinder(d=2 * self.radius, h=length)
         if self.inner_radius > 0:
-            body = body - cylinder(d=2 * self.inner_radius, h=length + 2, fn=FN_HOLE).translate([0, 0, -1])
+            body = body - cylinder(d=2 * self.inner_radius, h=length + 2).translate([0, 0, -1])
         return body.translate([0, 0, -self.half_length]).rotate(list(_AXES[self.axis])).translate(list(self.center))
 
     def placed(self, placement: Placement) -> Cylinder:

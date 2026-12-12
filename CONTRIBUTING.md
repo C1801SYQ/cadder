@@ -33,7 +33,7 @@ develop with still pass (`make check test` there; they install cadder editable).
 
 **Before handing over a CAD change in a project:**
 - `make check` and `make test` pass; `cadder stl` regenerates the STLs and `cadder render` the
-  renders (needs the PythonSCAD app).
+  renders.
 - If geometry changed on purpose, review the STLs and renders, and **look at the change from all
   sides**: `cadder render --inspect NAMES` (rear, side and top views as well as the normal one)
   and open the PNGs. Passing tests don't catch features that look wrong.

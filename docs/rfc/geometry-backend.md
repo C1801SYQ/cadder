@@ -1,6 +1,6 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phases 1–4 done (FreeCAD B-rep deferred)** (2026-12-11). Scope decisions are below; phases in §6.
+Status: **draft, refined; phases 1–4 done (FreeCAD B-rep deferred), phase 5 half done (occt is the default; PythonSCAD deprecated, not yet removed)** (2026-12-11). Scope decisions are below; phases in §6.
 
 **Decisions so far** (all but the build-time budget, §8)
 
@@ -348,3 +348,21 @@ gives different reactions in each run* (2.4, 3.6, 24.7 N), so the contact soluti
 repeatable on that mesh; the 0 mm clearance case always passes. A solver or meshing question
 for its own session (CLAUDE.md: start from a written problem statement), not something to work
 around here.
+
+## 14. Phase 5: occt is the default; PythonSCAD is deprecated
+
+- **Default.** `CADDER_BACKEND` defaults to `occt`; `build123d`, its OCCT wheels, `manifold3d` and
+  `vtk` are dependencies of cadder; `pythonscad` moved to the `pythonscad` extra, and choosing it
+  warns (`DeprecationWarning`). CI runs the suite on both while it is shipped.
+- **`fn=` removed from cadder's code** (75 uses in hardware, helpers and the project template).
+  Only polygons (`fn=6` nuts) keep it. On the PythonSCAD backend a shape without `fn` gets 64
+  facets (`CADDER_FN`), so it stays as smooth; `FN` / `FN_HOLE` remain, deprecated, for projects.
+- **FEM meshes.** The FEM export now asks the OCCT tessellation for about 20 facets per circle
+  (`CADDER_MESH_ANGLE`, `CADDER_MESH_TOL`), as `CADDER_FN=20` did: without this the STLs would be
+  far finer than the mesher was used to.
+- **New projects** depend on cadder alone (no `pythonscad`, no `preview.py`: the studio is the
+  preview), and their ruff config bans `build123d` too.
+- **Left of phase 5:** migrate plotzker (imports, `fn=`, the FEM re-baseline the owner accepts),
+  then remove the PythonSCAD backend: `cadder.cad._pythonscad`, the stubs, the CSG renders and
+  `cadder csg`, the `pythonscad` extra and the CI job. The facade's types still come from the
+  PythonSCAD stubs; they move into `cadder.cad` then.

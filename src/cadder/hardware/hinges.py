@@ -26,9 +26,6 @@ from cadder.part import PartKind
 if TYPE_CHECKING:
     from cadder.cad import Solid
 
-#: Facets of the knuckle.
-KNUCKLE_FN = 32
-
 
 def _pin_handle() -> Handle:
     # a reference handle: the pin's axis, z along it
@@ -88,7 +85,7 @@ class Hinge(Hardware):
 
     def knuckle(self) -> Solid:
         """The knuckle around the pin, on the X axis."""
-        return cylinder(d=self.knuckle_dia, h=self.length, fn=KNUCKLE_FN).rotate([0, 90, 0])
+        return cylinder(d=self.knuckle_dia, h=self.length).rotate([0, 90, 0])
 
     def leaf_solid(self, y0: float, y1: float) -> Solid:
         """A leaf between ``y0`` and ``y1``, behind the front plane."""

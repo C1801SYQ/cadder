@@ -144,11 +144,11 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   confusing or counter-intuitive, but code should be self-documenting; a comment is a
   last resort.
 
-## 5. CAD conventions (PythonSCAD)
+## 5. CAD conventions
 
-A project's CAD is a Python package built on the [PythonSCAD](https://pythonscad.org)
-`pythonscad` module (OpenSCAD's geometry engine with a native Python API), reached through
-`cadder.cad` (geometry-backend RFC: [`docs/rfc/geometry-backend.md`](docs/rfc/geometry-backend.md)), and on cadder. The
+A project's CAD is a Python package built on cadder. Geometry comes from `cadder.cad` (OpenSCAD
+semantics on exact OpenCASCADE solids; geometry-backend RFC:
+[`docs/rfc/geometry-backend.md`](docs/rfc/geometry-backend.md)). The
 building blocks are in [`README.md`](README.md).
 
 - **Where code goes:** anything another CAD project could use as is (a helper, a part or
@@ -220,8 +220,9 @@ building blocks are in [`README.md`](README.md).
 - Each part module starts with a docstring: purpose, required hardware (with
   quantities), print settings (material, layer height, infill, orientation). A part defined as a
   `PrintedPart` names its print profile instead of repeating the settings.
-- Facet counts: pass `fn=` explicitly; use `cadder.geometry.FN` / `FN_HOLE` (64) for
-  printed geometry, lower counts only for hardware models.
+- Circles are exact: **don't pass `fn=`** (deprecated; the PythonSCAD backend adds its own facets).
+  The one exception is a regular polygon, `fn` up to 8: `cylinder(d=across_corners, h=t, fn=6)` is a
+  hex nut.
 - Prefer the method style for transforms (`cube(...).rotate(...).translate(...)`): it
   reads in the order the operations happen. Note that this is the reverse of the
   OpenSCAD nesting order.

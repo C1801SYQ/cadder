@@ -1,9 +1,9 @@
 # cadder
 
-A framework for **software-driven CAD projects** written for
-[PythonSCAD](https://pythonscad.org): a project describes its parts, assemblies and checks in
-plain Python, and cadder exports them (STL, renders, FreeCAD assemblies, 1:1 drawings), checks
-them (design rules, FEM) and compares revisions (a visual design diff).
+A framework for **software-driven CAD projects** in plain Python: a project describes its
+parts, assemblies and checks, and cadder builds them as exact solids (OpenCASCADE, through
+build123d), exports them (STL, STEP, renders, FreeCAD assemblies, 1:1 drawings), checks them
+(design rules, FEM) and compares revisions (a visual design diff).
 
 cadder never imports a project; its tests use their own fixture project (`tests/fixture`).
 Projects using it: [plotzker](https://github.com/shevron/plotzker), a DIY pen plotter (its first).
@@ -27,7 +27,7 @@ cd my-thing && git init && make develop && make check test
 
 `cadder init PATH [--name PACKAGE] [--cadder-path CHECKOUT]` writes a complete small project: the
 package with parameters, an example printed part with an FEM spec, an assembly, materials and a
-print profile, tests, a `Makefile`, `preview.py` (for the PythonSCAD app), a `README.md`, a
+print profile, tests, a `Makefile`, a `README.md`, a
 `CLAUDE.md` and `CODING_STANDARDS.md` that point to cadder's, FEM notes, and
 `.claude/settings.json` enabling cadder's Claude Code plugin. With `--cadder-path` the project
 installs that checkout editable (a change there is picked up at once); without it, cadder comes
@@ -78,7 +78,7 @@ complete small example.
 | `cadder.geometry` | Facet settings (`FN`, `CADDER_FN`), `box`, teardrop holes, the sketch loader `load_sketch` (SVG, and CPSK files solved with `params` overrides), small vector helpers |
 | `cadder.cpsk` | CPSK parametric sketches ([spec](docs/cpsk/spec-0.1.md)): everything in `cpsk_core`, plus `solve` (FreeCAD's PlaneGCS solver through `planegcs`; degrees of freedom, redundant and conflicting constraints as diagnostics; `strict`), `to_svg` (a profile for `load_sketch`) |
 | `cpsk_core` | The CPSK format without a solver, standard library only and Python ≥ 3.11 so FreeCAD's Python can use it: the lossless `Document` (parse, build, canonical `write`, canonical constraint placement `nest_constraints`), `load`/`loads`/`compile_document` (validation, nesting, formulas, variable overrides) into a `Sketch` |
-| `cadder.cad` | cadder's geometry API (`cube`, `cylinder`, `linear_extrude`, `Solid`, `export`, ...): projects and cadder import geometry from here, never from `pythonscad`; the backend is `$CADDER_BACKEND`: `pythonscad` (default) or `occt` (exact B-rep solids on OpenCASCADE through build123d; `pip install cadder[occt]`; the only one that exports STEP) |
+| `cadder.cad` | cadder's geometry API (`cube`, `cylinder`, `linear_extrude`, `Solid`, `export`, ...): projects and cadder import geometry from here, never from a geometry library; the backend is `$CADDER_BACKEND`: `occt` (default: exact B-rep solids on OpenCASCADE through build123d) or `pythonscad` (**deprecated**, meshes; needs `cadder[pythonscad]`, has no STEP) |
 | `pythonscad-stubs` | Type information for `pythonscad` (which ships none), as a PEP 561 stub-only package: installing cadder is enough for mypy to check a project's PythonSCAD calls, `Solid` included (import it from `cadder.cad`, under `if TYPE_CHECKING:`) |
 | `cpsk_freecad` | The FreeCAD addon's package (`freecad-addon/CPSK/`, runs in FreeCAD's Python; not in the wheel): `export_sketch` writes a Sketcher sketch as a `.cpsk` file, refusing unsupported features with a list; `import_sketch` creates a sketch and its VarSet from one; ids, names and metadata survive both round trips. The addon (`Init.py`, `importCPSK.py`) adds `.cpsk` to FreeCAD's File > Open, Import and Export; `make freecad-addon` installs it ([plan](docs/cpsk/freecad-plugin-plan.md)) |
 | `cadder.printing` | `Tolerances` for FDM prints (clearance holes, nut traps, fits) and `nut_slot`, a hex pocket for a nut pressed in sideways |
@@ -90,7 +90,7 @@ complete small example.
 | `cadder.drilling` | `DrilledBoard` and `Hole`: a flat board's holes (from the project's parameters) and the cutters that drill them in the model; `DrillingSheets` draws its drilling template (`write`: 1:1 SVG, A0 PDF, A4 dimension sheets, hole table); registered in `Project.drilled_boards` for `cadder drilling` |
 | `cadder.fem` | The FEM check (the `fem` extra; CalculiX from `cadder fem-setup`): STL cleaning, meshing, CalculiX, failure index, verdicts with spec and geometry hashes, reports and pictures |
 | `cadder.diff` | The design diff between git revisions: per-revision snapshots, part and assembly comparison (instances by node path, or by geometry for revisions without assembly models), `run_diff`, the report data and a self-contained HTML report (the studio's Changes tab built into one file) |
-| `cadder.render` | STL export and PNG renders (normal and all-sides inspection views). With PythonSCAD the geometry is built in the project's Python and handed to the PythonSCAD app as an OpenSCAD CSG file (the signed app can't load native extensions such as numpy); with `CADDER_BACKEND=occt` VTK draws the meshes (`cadder.render_vtk`), from the same camera angles, without the app |
+| `cadder.render` | STL export and PNG renders (normal and all-sides inspection views). VTK draws the meshes (`cadder.render_vtk`). On the deprecated PythonSCAD backend the geometry is handed to the PythonSCAD app as an OpenSCAD CSG file instead, from the same camera angles |
 | `cadder.photo` | Measuring parts from photos: a printed ChArUco target, rectification (camera pose, scale, perspective), sub-pixel edges and holes in mm, parallax correction, a photo quality check, a feature file drawn back onto the photo (`photo` extra) |
 | `cadder.studio` | `cadder studio`, the project in a browser (the `studio` extra: FastAPI, uvicorn, watchfiles): assemblies and parts in 3D (each assembly listed once, in the tree of the top-level one that holds it: `Project.assembly_trees()`; it opens on the root assembly, or the first top-level one), picking, handles and connections, parameter sliders, an information panel (with a part's FEM verdict, whether it is stale, the latest result's criteria and pictures, and a button that runs the check), STL and print-plate downloads, a **Changes** tab (the design diff between two revisions, run in a subprocess; changed nodes marked in the tree); a worker subprocess builds and meshes the project and restarts on **Reload** when the sources change. The page's sources are in `studio-app/` (Vite, TypeScript, Lit, Web Awesome, three.js); `make studio` builds them into `studio/static/` (not committed), with `report.html`, the diff report's page ([RFC §5](docs/rfc/studio.md)) |
 | `cadder.bom` | Bills of materials: `bom(model, path)` → `Bom` (the assembly's listed parts, sub-assemblies included, one line per IPN with its count; `path` picks a sub-assembly), `bom_text`, `bom_csv` (`ipn, qty, name, description, kind, material, manufacturer, mpn, supplier_url`), `write_bom`, `Bom.to_dict` (the studio's JSON), `BomError` (two parts with one IPN). The CLI and the studio use only these |
@@ -111,8 +111,8 @@ complete small example.
 | `check` | Design checks and the project's key numbers |
 | `stl [NAMES]` | Export the printed parts to `stl/` |
 | `step [NAMES] [--print-frame]` | Export assemblies and the made parts to `step/` as STEP: exact surfaces, names, face colors, placements, one shape per distinct part (needs `CADDER_BACKEND=occt`; a name that is both a part and an assembly gives `NAME.step` and `NAME_assembly.step`) |
-| `render [NAMES] [--inspect]` | PNGs of parts and assemblies (the PythonSCAD app, or VTK with `CADDER_BACKEND=occt`) |
-| `csg NAME [--out FILE]` | A part or assembly as OpenSCAD CSG, for showing it in the PythonSCAD app (a project's preview script; PythonSCAD backend only) |
+| `render [NAMES] [--inspect]` | PNGs of parts and assemblies |
+| `csg NAME [--out FILE]` | A part or assembly as OpenSCAD CSG, for showing it in the PythonSCAD app (PythonSCAD backend only, deprecated) |
 | `part [--list] [NAME] [--json] [--stl PATH]` | A part's (or bonded check's) material, profile and FEM specification |
 | `fem NAMES... [--viz]` | FEM check of parts, bonded checks and assembly checks; results in `fem/results/`, verdicts in `fem/verdicts.toml` |
 | `fem-summary` | One line per check from its recorded result: verdict, fresh or stale, governing criterion, change since the previous run (`--stale`, `--all`, `--json`) |
@@ -141,12 +141,12 @@ still be added as a command (`Project.commands`) and to `all` (`Project.all_step
 shows under `cadder` too. Output folders: `Project.outputs` (defaults:
 `cadder.project.DEFAULT_OUTPUTS`).
 
-Environment: `CADDER_FN` lowers the facet count (the FEM export uses 20);
+Environment: `CADDER_BACKEND` picks the geometry backend (`occt`), `CADDER_MESH_TOL` (mm) and `CADDER_MESH_ANGLE` (radians) how finely round surfaces are tessellated (the FEM export makes them about 20 facets per circle);
 `CADDER_CCX` picks the CalculiX binary for the FEM checks, `CADDER_FEM_MEMORY_GB` the memory
 their solves may take together, in all processes (default 60 % of the machine's), `CADDER_POOL_DIR` where that pool keeps its state, `CADDER_TOOLS_DIR` where
 `cadder fem-setup` installs it (default `~/.cache/cadder/tools`); `CADDER_FREECAD_BIN_DIR` points
 to FreeCAD's `bin` folder (`freecadcmd`, and the fallback `ccx`, `gmsh` and Python with VTK;
-default: `/Applications/FreeCAD.app/Contents/Resources/bin`); `PYTHONSCAD` to the PythonSCAD app.
+default: `/Applications/FreeCAD.app/Contents/Resources/bin`); `PYTHONSCAD` to the PythonSCAD app and `CADDER_FN` its facet count (deprecated backend).
 
 ## Claude Code plugin
 
