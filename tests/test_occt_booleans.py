@@ -11,6 +11,7 @@ pytest.importorskip("build123d")
 
 from cadder.cad import BooleanError, _occt
 from cadder.fem.stl import read_triangles
+from cadder.geometry import teardrop_between
 
 
 def open_edges(faces) -> int:
@@ -126,3 +127,12 @@ def test_a_boolean_opencascade_cannot_do_is_an_error_not_a_wrong_solid() -> None
         assert "union" in str(error)
     else:  # a newer OpenCASCADE may manage it
         assert solid.volume > 0.99 * sum(math.pi * 16 * math.dist(a, b) for a, b in pairwise(path))
+
+
+def test_solids_that_only_touch_intersect_in_nothing() -> None:
+    """A pin in a bore of its own diameter: their facets overlap slightly, the solids do not."""
+    bore = teardrop_between(6, "z", -5, 5, (0, 0, 0), (1, 0, 0))
+    part = _occt.cube([12, 12, 8]).translate([-6, -6, -4]) - bore
+    pin = _occt.cylinder(d=6, h=20)
+    assert (part & pin).volume == 0
+    assert (part | pin).volume == pytest.approx(part.volume + pin.volume, rel=1e-6)

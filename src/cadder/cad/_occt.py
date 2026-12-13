@@ -365,7 +365,7 @@ def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list
             raise BooleanError(f"{_name(operation)} of 2D sketches failed")
         return Solid(_unified_faces(Shape.cast(algo.Shape())), flat=True)
     parts = _leaves([first, *tools]) if operation is BRepAlgoAPI_Fuse else ()
-    expected = _expected_volume(operation, first, tools)
+    expected = _expected_solid(operation, first, tools)
     for attempt_first, attempt_tools in _arrangements(operation, first, tools):
         for fuzzy in FUZZY_VALUES:
             result = _checked(operation, attempt_first, attempt_tools, expected, fuzzy)
@@ -410,14 +410,14 @@ def _arrangements(
 
 
 def _one_at_a_time(
-    operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid], expected: float | None
+    operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid], expected: Any
 ) -> Solid | None:
     """The last resort: one operation per tool, each checked. ``None`` if a step goes wrong."""
     if len(tools) < 2:
         return None
     result = first
     for tool in tools:
-        step_expected = _expected_volume(operation, result, [tool])
+        step_expected = _expected_solid(operation, result, [tool])
         for fuzzy in FUZZY_VALUES:
             step = _checked(operation, result, [tool], step_expected, fuzzy)
             if step is not None:
@@ -450,11 +450,11 @@ def _checked(
     operation: type[BRepAlgoAPI_BuilderAlgo],
     first: Solid,
     tools: list[Solid],
-    expected: float | None,
+    expected: Any,
     fuzzy: float,
 ) -> Solid | None:
     """The result of one OpenCASCADE operation, or ``None`` if it is wrong: it failed, is invalid,
-    cannot be meshed closed, or its volume is not ``expected``."""
+    cannot be meshed closed, or is not the ``expected`` solid (:func:`_expected_solid`)."""
     algo = _run(operation, first, tools, fuzzy)
     if algo is None:
         return None
@@ -467,40 +467,104 @@ def _checked(
     points, triangles, _ = _triangulate(shape)
     if not _is_closed(triangles):
         return None
-    if expected is not None and abs(_mesh_volume(points, triangles) - expected) > _slack(shape, expected):
-        return None
     used = [first, *tools]
+    if expected is not None and not _agrees(points, triangles, expected, used):
+        return None
     colors = _history_colors(algo, shape, used) if any(s._colors for s in used) else {}
     return Solid(shape, colors)
 
 
-def _expected_volume(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> float | None:
-    """The volume of the same boolean of the operands' meshes, which is robust where OpenCASCADE
-    is not; ``None`` if a mesh is not a manifold (solids that touch along an edge)."""
+def _manifold(points: NDArray[np.float64], triangles: NDArray[np.int64]) -> Any:
+    """The mesh as a manifold3d solid, or ``None`` if it is not one (solids that touch along an edge)."""
+    import manifold3d
+
+    solid = manifold3d.Manifold(manifold3d.Mesh64(vert_properties=points, tri_verts=triangles.astype(np.uint64)))
+    return solid if solid.status() == manifold3d.Error.NoError else None
+
+
+def _expected_solid(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> Any:
+    """The same boolean of the operands' meshes, which is robust where OpenCASCADE is not;
+    ``None`` if a mesh is not a manifold."""
     import manifold3d
 
     meshes = []
     for solid in (first, *tools):
         points, triangles, _ = _triangulate(solid.shape)
-        mesh = manifold3d.Mesh64(vert_properties=points, tri_verts=triangles.astype(np.uint64))
-        manifold = manifold3d.Manifold(mesh)
-        if manifold.status() != manifold3d.Error.NoError:
+        mesh = _manifold(points, triangles)
+        if mesh is None:
             return None
-        meshes.append(manifold)
+        meshes.append(mesh)
     kind = {
         BRepAlgoAPI_Fuse: manifold3d.OpType.Add,
         BRepAlgoAPI_Cut: manifold3d.OpType.Subtract,
         BRepAlgoAPI_Common: manifold3d.OpType.Intersect,
     }[operation]
-    return float(manifold3d.Manifold.batch_boolean(meshes, kind).volume())
+    return manifold3d.Manifold.batch_boolean(meshes, kind)
 
 
-def _slack(result: Shape, volume: float) -> float:
-    """How far the mesh of a right result may disagree with the boolean of its operands' meshes on
-    the volume. Flat faces are exact; on curved ones the two facet differently, within
-    :data:`MESH_TOLERANCE` (in practice by a seventh of it, on average over the area)."""
-    curved = sum(face.area for face in result.faces() if not _is_planar(face))
-    return 0.5 * curved * MESH_TOLERANCE + 1e-6 * abs(volume) + 1e-6
+def _agrees(points: NDArray[np.float64], triangles: NDArray[np.int64], expected: Any, operands: list[Solid]) -> bool:
+    """Whether a result's mesh and the ``expected`` one are the same solid, as far as facets can
+    tell: where they differ, only by skins no thicker than :data:`MESH_TOLERANCE` (curved faces
+    that meet or touch facet differently; a missing or extra piece is thick)."""
+    volume = _mesh_volume(points, triangles) if len(triangles) else 0.0
+    if abs(volume - expected.volume()) <= 1e-6 * abs(volume) + 1e-6:
+        return True
+    result = _manifold(points, triangles) if len(triangles) else None
+    if result is None and len(triangles):  # no telling where they differ: allow what the facets could
+        curved = sum(face.area for solid in operands for face in solid.shape.faces() if not _is_planar(face))
+        return bool(abs(volume - expected.volume()) <= 0.5 * curved * MESH_TOLERANCE)
+    differences = [expected] if result is None else [expected - result, result - expected]
+    return not any(_has_thick_piece(difference.to_mesh64()) for difference in differences)
+
+
+def _has_thick_piece(mesh: Any) -> bool:
+    """Whether a connected piece of this manifold3d mesh is thicker on average (twice its volume by
+    its area) than :data:`MESH_TOLERANCE`; pieces under 0.001 mm³ don't count."""
+    triangles = np.asarray(mesh.tri_verts).astype(np.int64)
+    if not len(triangles):
+        return False
+    points = np.asarray(mesh.vert_properties)[:, :3]
+    piece = _pieces(triangles, len(points))
+    a, b, c = (points[triangles[:, i]] for i in range(3))
+    normals = np.cross(b - a, c - a)
+    volumes = np.bincount(piece, np.einsum("ij,ij->i", a, normals) / 6)
+    areas = np.bincount(piece, np.linalg.norm(normals, axis=1) / 2)
+    _enclose_cavities(volumes, areas, piece, points[triangles])
+    return bool(np.any((volumes > 1e-3) & (2 * volumes > MESH_TOLERANCE * areas)))
+
+
+def _pieces(triangles: NDArray[np.int64], points: int) -> NDArray[np.intp]:
+    """The number (0, 1, ...) of the connected piece each triangle belongs to."""
+    lowest = np.arange(points)
+    while True:
+        joined = lowest.copy()
+        np.minimum.at(joined, triangles.ravel(), np.repeat(lowest[triangles].min(axis=1), 3))
+        joined = joined[joined]
+        if np.array_equal(joined, lowest):
+            return np.unique(lowest[triangles[:, 0]], return_inverse=True)[1]
+        lowest = joined
+
+
+def _enclose_cavities(
+    volumes: NDArray[np.float64], areas: NDArray[np.float64], piece: NDArray[np.intp], corners: NDArray[np.float64]
+) -> None:
+    """Count each cavity (a surface facing inward, of negative volume) with the smallest piece
+    around it, so a hollow skin is as thin as it is, not as thick as its outer surface alone."""
+    cavities = np.flatnonzero(volumes < -1e-3)
+    if not len(cavities):
+        return
+    low = np.full((len(volumes), 3), np.inf)
+    high = -low
+    np.minimum.at(low, piece, corners.min(axis=1))
+    np.maximum.at(high, piece, corners.max(axis=1))
+    for cavity in cavities:
+        around = (
+            (volumes > 0) & np.all(low <= low[cavity] + 1e-6, axis=1) & np.all(high >= high[cavity] - 1e-6, axis=1)
+        )
+        if around.any():
+            shell = np.flatnonzero(around)[np.argmin(volumes[around])]
+            volumes[shell] += volumes[cavity]
+            areas[shell] += areas[cavity]
 
 
 def _is_planar(face: Shape) -> bool:
