@@ -136,3 +136,14 @@ def test_solids_that_only_touch_intersect_in_nothing() -> None:
     pin = _occt.cylinder(d=6, h=20)
     assert (part & pin).volume == 0
     assert (part | pin).volume == pytest.approx(part.volume + pin.volume, rel=1e-6)
+
+
+def test_a_flat_face_the_mesher_leaves_open_is_closed() -> None:
+    """A large thin plate with a few holes and slots, on which OpenCASCADE's mesher loses part of a face."""
+    holes = [(545.002, 450.0, 5.4), (165.002, 675.0, 10.0), (545.002, 750.0, 5.4)]
+    cuts = [_occt.circle(d=dia).translate([x, y]) for x, y, dia in holes]
+    cuts += [_occt.square([520, 5.05]).translate([90, y]) for y in (454.95, 739.996)]
+    plate = _occt.linear_extrude(_occt.square([699, 900]) - cuts, height=6)
+    points, faces = plate.mesh()
+    assert open_edges(faces) == 0
+    assert mesh_volume(points, faces) == pytest.approx(plate.volume, rel=1e-5)

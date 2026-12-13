@@ -64,6 +64,8 @@ OUTLINE_TOLERANCE = 0.0005
 HULL_MARGIN = 2 * MESH_TOLERANCE
 #: Fuzzy values (mm) a boolean is tried with: exact first, then joining nearly coincident geometry
 FUZZY_VALUES = (0.0, 1e-5)
+#: The most tools a boolean that goes wrong is tried with one at a time (each step costs as much as the whole)
+ONE_AT_A_TIME_MAX = 50
 
 RGBA = tuple[float, float, float, float]
 Vec = Sequence[float]
@@ -413,7 +415,7 @@ def _one_at_a_time(
     operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid], expected: Any
 ) -> Solid | None:
     """The last resort: one operation per tool, each checked. ``None`` if a step goes wrong."""
-    if len(tools) < 2:
+    if not 2 <= len(tools) <= ONE_AT_A_TIME_MAX:
         return None
     result = first
     for tool in tools:
@@ -590,7 +592,8 @@ def _history_colors(algo: BRepAlgoAPI_BuilderAlgo, result: Shape, operands: list
                 colors[_key(face)] = rgba  # untouched: the same face is in the result
             for piece in became:
                 colors[hash(piece)] = rgba
-    return {key: rgba for key, rgba in colors.items() if key in {_key(f) for f in result.faces()}}
+    kept = {_key(f) for f in result.faces()}
+    return {key: rgba for key, rgba in colors.items() if key in kept}
 
 
 def _unified_faces(shape: Shape) -> Shape:
@@ -1144,18 +1147,23 @@ def _is_closed(triangles: NDArray[np.int64]) -> bool:
 def _triangulate(
     shape: Shape, tolerance: float = MESH_TOLERANCE
 ) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
-    """Welded vertices, triangles (outward-facing) and the index of the face each came from."""
+    """Welded vertices, triangles (outward-facing) and the index of the face each came from.
+
+    Where OpenCASCADE's mesher leaves holes in a flat face (seen on a large face with many
+    outlines), the face is triangulated again from its own boundary points."""
     BRepMesh_IncrementalMesh(shape.wrapped, tolerance, False, MESH_ANGLE, True)
     corners: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
     owners: list[int] = []
-    for number, face in enumerate(shape.faces()):
+    first_corner: dict[int, int] = {}
+    faces = shape.faces()
+    for number, face in enumerate(faces):
         location = TopLoc_Location()
         mesh = BRep_Tool.Triangulation_s(face.wrapped, location)
         if mesh is None:
             continue
         transform = location.Transformation()
-        base = len(corners)
+        base = first_corner[number] = len(corners)
         for k in range(1, mesh.NbNodes() + 1):
             node = mesh.Node(k).Transformed(transform)
             corners.append((node.X(), node.Y(), node.Z()))
@@ -1169,9 +1177,72 @@ def _triangulate(
     if not corners:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), []
     welded, inverse = np.unique(np.round(np.asarray(corners), 7), axis=0, return_inverse=True)
-    index = inverse.reshape(-1)[np.asarray(triangles).reshape(-1)].reshape(-1, 3)
+    result = _welded(inverse.reshape(-1), triangles, owners)
+    if _is_closed(result[0]):
+        return welded, result[0], result[1]
+    again = {number: faces[number] for number in _open_faces(*result) if _is_planar(faces[number])}
+    if again:
+        kept = [(t, o) for t, o in zip(triangles, owners, strict=True) if o not in again]
+        for number, face in again.items():
+            for a, b, c in _flat_triangles(face, np.asarray(corners[first_corner[number] :])):
+                base = first_corner[number]
+                kept.append(((base + a, base + b, base + c), number))
+        result = _welded(inverse.reshape(-1), [t for t, _ in kept], [o for _, o in kept])
+    return welded, result[0], result[1]
+
+
+def _welded(
+    weld: NDArray[np.intp], triangles: list[tuple[int, int, int]], owners: list[int]
+) -> tuple[NDArray[np.int64], list[int]]:
+    """The triangles on welded vertices, without those the welding made degenerate."""
+    index = weld[np.asarray(triangles, dtype=np.int64)]
     keep = (index[:, 0] != index[:, 1]) & (index[:, 1] != index[:, 2]) & (index[:, 0] != index[:, 2])
-    return welded, index[keep], [o for o, k in zip(owners, keep, strict=True) if k]
+    return index[keep], [o for o, k in zip(owners, keep, strict=True) if k]
+
+
+def _open_faces(triangles: NDArray[np.int64], owners: list[int]) -> set[int]:
+    """The faces at edges that are not run through as often one way as the other."""
+    balance: dict[tuple[int, int], int] = {}
+    at: dict[tuple[int, int], set[int]] = {}
+    for (a, b, c), owner in zip(triangles.tolist(), owners, strict=True):
+        for start, end in ((a, b), (b, c), (c, a)):
+            edge = (start, end) if start < end else (end, start)
+            balance[edge] = balance.get(edge, 0) + (1 if start < end else -1)
+            at.setdefault(edge, set()).add(owner)
+    return {owner for edge, count in balance.items() if count for owner in at[edge]}
+
+
+def _flat_triangles(face: Shape, nodes: NDArray[np.float64]) -> list[tuple[int, int, int]]:
+    """A planar face's triangles (as indices of its mesh ``nodes``), made from the points the mesher
+    put on its outlines."""
+    import manifold3d
+
+    location = TopLoc_Location()
+    mesh = BRep_Tool.Triangulation_s(face.wrapped, location)
+    plane = BRepAdaptor_Surface(face.wrapped).Plane()
+    axes = np.array([plane.XAxis().Direction().Coord(), plane.YAxis().Direction().Coord()])
+    loops = []
+    for wire in face.wires():
+        loop: list[int] = []
+        explorer = BRepTools_WireExplorer(wire.wrapped, face.wrapped)
+        while explorer.More():
+            boundary = BRep_Tool.PolygonOnTriangulation_s(explorer.Current(), mesh, location)
+            along = [boundary.Node(k) - 1 for k in range(1, boundary.NbNodes() + 1)]
+            if explorer.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+                along.reverse()
+            loop += along[:-1]
+            explorer.Next()
+        loops.append(loop)
+    flat = nodes[: mesh.NbNodes()] @ axes.T
+    areas = [_signed_area(flat[loop].tolist()) for loop in loops]
+    outer = int(np.argmax(np.abs(areas)))
+    for number, loop in enumerate(loops):  # the outline counterclockwise, holes clockwise
+        if (areas[number] > 0) != (number == outer):
+            loop.reverse()
+    order = [node for loop in loops for node in loop]
+    triangles = np.asarray(manifold3d.triangulate([flat[loop] for loop in loops]))
+    reverse = face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+    return [(order[a], order[c], order[b]) if reverse else (order[a], order[b], order[c]) for a, b, c in triangles]
 
 
 def _outlines(shape: Shape) -> list[list[list[float]]]:
