@@ -343,9 +343,11 @@ class Solid:
         amount = delta if chamfer or r is None else r
         if amount is None:
             raise ValueError("offset needs r or delta")
-        if chamfer and amount > 0:  # (a shrunk sketch has no convex corner to cut)
-            return _union_faces([_chamfered_offset(face, amount) for face in self.shape.faces()])
-        return _offset_sketch(self, amount, round_corners=r is not None and not chamfer)
+        cut = chamfer and amount > 0  # (a shrunk sketch has no convex corner to cut)
+        if cut:
+            for face in self.shape.faces():
+                _corners(face)  # holes and curved edges are an error, whatever the outlines do
+        return _offset_sketch(self, amount, round_corners=r is not None and not chamfer, chamfer=cut)
 
     # --- colors --------------------------------------------------------------------------------
 
@@ -985,17 +987,20 @@ def _orthonormal(vectors: list[NDArray[np.float64]]) -> list[NDArray[np.float64]
 # --- offsets ------------------------------------------------------------------------------------
 
 
-def _offset_sketch(sketch: Solid, amount: float, *, round_corners: bool) -> Solid:
+def _offset_sketch(sketch: Solid, amount: float, *, round_corners: bool, chamfer: bool = False) -> Solid:
     """``sketch`` grown by ``amount`` (shrunk if negative): exact curves where no outline merges,
     splits or loses a piece, and polygons (Clipper's, as OpenSCAD makes them) where one does.
-    OpenCASCADE's wire offset fails or crashes on those, so Clipper says beforehand."""
+    OpenCASCADE's wire offset fails or crashes on those, and chamfered outlines overlap
+    themselves, so Clipper says beforehand."""
     faces = sketch.shape.faces()
     if amount == 0 or not faces:
         return sketch
-    grown = _clipper_offset(_cross_section(sketch.shape), amount, round_corners)
+    grown = _clipper_offset(_cross_section(sketch.shape), amount, round_corners, chamfer)
     if _keeps_outlines(sketch.shape, amount):
         try:
-            exact = _union_faces([_offset_face(face, amount, round_corners) for face in faces])
+            exact = _union_faces(
+                [_chamfered_offset(f, amount) if chamfer else _offset_face(f, amount, round_corners) for f in faces]
+            )
         except Exception:  # OpenCASCADE gave up: the polygons will do
             pass
         else:
@@ -1018,10 +1023,12 @@ def _cross_section(shape: Shape) -> Any:
     return manifold3d.CrossSection([np.asarray(o) for o in _outlines(shape)], manifold3d.FillRule.Positive)
 
 
-def _clipper_offset(section: Any, amount: float, round_corners: bool) -> Any:
+def _clipper_offset(section: Any, amount: float, round_corners: bool, chamfer: bool = False) -> Any:
     import manifold3d
 
     join = manifold3d.JoinType.Round if round_corners else manifold3d.JoinType.Miter
+    if chamfer:
+        join = manifold3d.JoinType.Square  # cuts at ``amount`` from the corner, as OpenSCAD's chamfer
     # facets per turn that keep a rounded corner within the outline tolerance
     segments = max(16, math.ceil(math.pi / math.acos(1 - min(OUTLINE_TOLERANCE / abs(amount), 0.5))))
     return section.offset(amount, join, miter_limit=1e6, circular_segments=segments)
@@ -1075,9 +1082,7 @@ def _offset_face(face: Face, amount: float, round_corners: bool) -> Shape:
 def _chamfered_offset(face: Face, delta: float) -> Shape:
     """A polygon grown by ``delta`` with every convex corner cut square to its bisector, at distance
     ``delta`` from the corner (OpenSCAD's ``offset(delta=, chamfer=true)``)."""
-    if face.inner_wires():
-        raise NotImplementedError("a chamfered offset of a sketch with holes")
-    points = _polygon_points(face.outer_wire())
+    points = _corners(face)
     if _signed_area(points) < 0:
         points = points[::-1]
     count = len(points)
@@ -1131,17 +1136,18 @@ def _signed_area(points: Sequence[Sequence[float]]) -> float:
     return sum((a[0] * b[1] - b[0] * a[1]) / 2 for a, b in zip(points, [*points[1:], points[0]], strict=True))
 
 
-def _polygon_points(wire: Wire) -> list[tuple[float, float]]:
-    """The corners of a polygonal wire, in order (curved edges are an error)."""
+def _corners(face: Face) -> list[tuple[float, float]]:
+    """The corners of a polygon, in order (holes and curved edges are an error)."""
+    if face.inner_wires():
+        raise NotImplementedError("a chamfered offset of a sketch with holes")
+    wire = face.outer_wire()
     points: list[tuple[float, float]] = []
     explorer = BRepTools_WireExplorer(wire.wrapped)
     while explorer.More():
         edge = Shape.cast(explorer.Current())
         if edge.geom_type.name != "LINE":
             raise NotImplementedError("a chamfered offset of a sketch with curved edges")
-        start = (
-            edge.end_point() if explorer.Orientation() == TopAbs_Orientation.TopAbs_REVERSED else edge.start_point()
-        )
+        start = edge.start_point()  # (which follows the edge's orientation in the wire)
         points.append((start.X, start.Y))
         explorer.Next()
     return points

@@ -281,6 +281,10 @@ def test_pythonscad_gives_round_shapes_without_fn_its_default_facets() -> None:
     assert len(_pythonscad.cylinder(d=10, h=1).mesh()[0]) == 2 * _pythonscad.DEFAULT_FN
     assert len(_pythonscad.cylinder(d=10, h=1, fn=6).mesh()[0]) == 12
     assert len(_pythonscad.circle(d=10).mesh()[0]) == _pythonscad.DEFAULT_FN
+    profile = _pythonscad.square([2, 3]).translate([5, 0])
+    default = _pythonscad.rotate_extrude(profile, fn=_pythonscad.DEFAULT_FN).mesh()
+    assert len(_pythonscad.rotate_extrude(profile).mesh()[0]) == len(default[0])
+    assert len(_pythonscad.rotate_extrude(profile, fn=6).mesh()[0]) < len(default[0])
 
 
 def test_a_rotate_extrude_across_the_axis_is_an_error_on_occt() -> None:
@@ -319,6 +323,28 @@ TOPOLOGY_OFFSETS: dict[str, Build] = {
 def test_offsets_that_change_the_outlines_agree(name: str) -> None:
     mesh_based, exact = both(lambda m: m.linear_extrude(TOPOLOGY_OFFSETS[name](m), height=1))
     assert stats(exact)[0] == pytest.approx(stats(mesh_based)[0], rel=5e-3)
+    assert exact.shape.is_valid
+
+
+# chamfered offsets of 2D boolean results: (construction, delta)
+CHAMFERED: dict[str, tuple[Build, float]] = {
+    "a notched corner": (lambda m: m.square(10) - m.square(5).translate([5, 5]), 1),
+    "a notched edge": (lambda m: m.square(20) - m.square([2, 10]).translate([9, 11]), 0.5),
+    "a mirrored notch": (lambda m: (m.square(10) - m.square(5).translate([5, 5])).mirror([1, 0, 0]), 1),
+    "a notch that closes": (lambda m: m.square(20) - m.square([2, 10]).translate([9, 11]), 3),
+    "a turned notch": (lambda m: m.square(10, center=True) - m.square(5).rotate([0, 0, 45]), 3),
+    "teeth that merge": (
+        lambda m: m.union(m.square([20, 2]), [m.square([1, 5]).translate([2 * i, 2]) for i in range(10)]),
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", CHAMFERED)
+def test_chamfered_offsets_of_boolean_results_agree(name: str) -> None:
+    build, delta = CHAMFERED[name]
+    mesh_based, exact = both(lambda m: m.linear_extrude(build(m).offset(delta=delta, chamfer=True), height=1))
+    assert stats(exact)[0] == pytest.approx(stats(mesh_based)[0], rel=1e-4)
     assert exact.shape.is_valid
 
 
