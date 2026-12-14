@@ -283,5 +283,10 @@ slower has negative value; delete it.
   set (e.g. `dataclasses.replace` on a params instance) is fine; faking the
   implementation is not.
 
+Measure with `cadder.testing`. For fit checks use `shared_volumes(solid, others)` or
+`collisions(assembly.solids())`, not `volume(a & b)` over your own pairs: a boolean of two solids
+is far slower than the helpers' intersection of their meshes. Keep a solid in a variable or
+fixture when several checks measure it: its mesh is extracted once per solid object.
+
 Run with `make test`. Assemblies are fit-check models: when a connection test fails
 because a model is too crude (a missing nut or bushing), fix the model.
