@@ -1,21 +1,23 @@
 """The OpenCASCADE backend: exact (B-rep) solids built with build123d, with PythonSCAD's semantics.
 
-A :class:`Solid` is a build123d shape (3D solids, or 2D faces in the XY plane) plus the color of
-each of its faces. Booleans run as one OpenCASCADE operation with all their tools, and keep the
-colors through the operation's history (a face the operation splits keeps its color; a face
-a tool makes takes the tool's), as PythonSCAD does. ``fn=`` is accepted and ignored: circles are
-exact here, and the tessellation tolerance (``CADDER_MESH_TOL``) says how finely
-:meth:`Solid.mesh` and STL export cut them.
+A 3D :class:`Solid` is worked on as a triangle mesh (:mod:`cadder.cad._mesh`, manifold3d):
+booleans, hulls, measuring, renders and STL take milliseconds. It also remembers how it was
+made, and builds its exact B-rep from that only when something needs it: STEP export. Primitives
+and extrusions are B-rep solids from the start, and 2D sketches are B-rep faces throughout.
+
+Colors are kept per face: a face a boolean splits keeps its color, a face a tool makes takes
+the tool's, as PythonSCAD does. ``fn=`` is accepted and ignored: circles are exact in the B-rep,
+and the tessellation tolerance (``CADDER_MESH_TOL``) says how finely meshes cut them.
 
 Known differences from the PythonSCAD backend (``docs/rfc/geometry-backend.md``): round holes
-are exact instead of 64-gons, so volumes and meshes differ slightly; ``hull`` of 3D solids is
-faceted (the convex hull of their meshes, up to :data:`HULL_MARGIN` outside curved surfaces);
-``linear_extrude`` has no twist or scale.
+have more facets than its 64-gons, so volumes and meshes differ slightly; ``linear_extrude`` has
+no twist or scale.
 
 OpenCASCADE can get a boolean of 3D solids wrong without saying so (tangent or nearly coincident
 surfaces): it returns an invalid solid, one that cannot be meshed, or one with a piece missing. So
-each is checked against the same boolean of the operands' meshes, tried again in other ways if it
-is wrong, and reported as a :class:`BooleanError` if none works.
+each B-rep boolean is checked against the same boolean of the operands' meshes, tried again in
+other ways if it is wrong, and reported as a :class:`BooleanError` if none works. A 3D hull is
+faceted in the B-rep too, up to :data:`HULL_MARGIN` outside curved surfaces.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import math
 import os
 import tempfile
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +53,7 @@ from OCP.TopAbs import TopAbs_Orientation
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
+from cadder.cad import _mesh
 from cadder.cad._errors import BooleanError
 from cadder.cad._step import StepNode
 
@@ -157,34 +160,102 @@ def _trsf(matrix: NDArray[np.float64]) -> gp_Trsf:
 
 
 class Solid:
-    """A 3D solid or a 2D sketch (faces in the XY plane), with the colors of its faces."""
+    """A 3D solid or a 2D sketch (faces in the XY plane), with the colors of its faces.
 
-    __slots__ = ("_colors", "_parts", "flat", "shape")
+    A *leaf* holds a B-rep shape (a primitive, an extrusion, a sketch). A *composite* (a boolean or
+    hull of 3D solids, or one moved or painted) holds a mesh, and the recipe for its B-rep.
+    """
+
+    __slots__ = ("_body", "_built", "_face_colors", "_inputs", "_make", "_parts", "_placed", "_shape", "flat")
 
     def __init__(
         self,
-        shape: Shape,
+        shape: Shape | None,
         colors: dict[int, RGBA] | None = None,
         *,
         flat: bool = False,
         parts: tuple[Solid, ...] = (),
     ) -> None:
-        self.shape = shape
-        self._parts = parts  #: of a union: the solids it was made of, to unite again if a boolean goes wrong
-        self._colors: dict[int, RGBA] = colors if colors is not None else {}
+        self._shape = shape
+        self._face_colors: dict[int, RGBA] = colors if colors is not None else {}
+        self._parts = parts  #: of a B-rep union: the solids it was made of, to unite again if it goes wrong
         self.flat = flat  #: a 2D sketch
+        self._body: _mesh.Body | None = None
+        self._placed: tuple[Solid, NDArray[np.float64]] | None = None  #: of a moved leaf: (source, matrix)
+        self._inputs: tuple[Solid, ...] = ()
+        self._make: Callable[[list[Solid]], Solid] | None = None  #: of a composite
+        self._built: Solid | None = None
+
+    @classmethod
+    def _composite(cls, body: _mesh.Body, inputs: Sequence[Solid], make: Callable[[list[Solid]], Solid]) -> Solid:
+        """A solid known by its mesh; ``make`` builds its B-rep from those of ``inputs``."""
+        solid = cls(None)
+        solid._body, solid._inputs, solid._make = body, tuple(inputs), make
+        return solid
+
+    # --- the two representations --------------------------------------------------------------
+
+    def exact(self) -> Solid:
+        """This solid as a B-rep leaf, built on first use (for a composite: all its booleans, each
+        checked; a :class:`BooleanError` if OpenCASCADE cannot do one)."""
+        if self._make is None:
+            return self
+        waiting = [self]  # not recursion: a long chain of booleans is as deep as it is long
+        while waiting:
+            solid = waiting[-1]
+            unbuilt = [s for s in solid._inputs if s._make is not None and s._built is None]
+            if solid._built is not None:
+                waiting.pop()
+            elif unbuilt:
+                waiting += unbuilt
+            else:
+                assert solid._make is not None
+                solid._built = solid._make([s if s._make is None else s._built for s in solid._inputs])  # type: ignore[misc]
+                waiting.pop()
+        assert self._built is not None
+        return self._built
+
+    @property
+    def shape(self) -> Shape:
+        """The B-rep shape (built on first use)."""
+        shape = self.exact()._shape
+        assert shape is not None
+        return shape
+
+    @property
+    def _colors(self) -> dict[int, RGBA]:
+        """The colors of the B-rep's faces."""
+        return self.exact()._face_colors
+
+    def body(self) -> _mesh.Body:
+        """The mesh of a 3D solid (made on first use)."""
+        if self._body is None:
+            if self._placed is not None:
+                source, matrix = self._placed
+                self._body = _mesh.transformed(source.body(), matrix)
+            else:
+                self._body = _leaf_body(self.shape, self._colors)
+        return self._body
 
     # --- placement ----------------------------------------------------------------------------
 
     def _moved(self, matrix: NDArray[np.float64]) -> Solid:
         """This object transformed by a rigid (or mirroring) 4×4 matrix."""
+        if self._make is not None:
+            return Solid._composite(
+                _mesh.transformed(self.body(), matrix), (self,), lambda built: built[0]._moved(matrix)
+            )
         det = float(np.linalg.det(matrix[:3, :3]))
         if det > 0 and abs(det - 1) < 1e-9:
             moved = self.shape.moved(_location(matrix))
         else:  # a mirror image (or a scaling): the geometry is copied, a location can't hold it
             moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, _trsf(matrix), True).Shape())
         parts = tuple(part._moved(matrix) for part in self._parts)
-        return Solid(moved, self._carry(moved), flat=self.flat, parts=parts)
+        result = Solid(moved, self._carry(moved), flat=self.flat, parts=parts)
+        if not self.flat:  # mesh the source once, however often it is placed
+            source, before = self._placed or (self, np.eye(4))
+            result._placed = (source, matrix @ before)
+        return result
 
     def _carry(self, moved: Shape) -> dict[int, RGBA]:
         """The face colors for ``moved``, a transformed copy of this shape (its faces in the same order)."""
@@ -197,14 +268,15 @@ class Solid:
         }
 
     def baked(self) -> Solid:
-        """The same solid with its placement applied to the geometry. A moved shape only refers
-        to its geometry, and a STEP file then loses the colors of its faces."""
-        location = self.shape.wrapped.Location()
+        """The B-rep with its placement applied to the geometry. A moved shape only refers to its
+        geometry, and a STEP file then loses the colors of its faces."""
+        exact = self.exact()
+        location = exact.shape.wrapped.Location()
         if location.IsIdentity():
-            return self
-        unmoved = self.shape.wrapped.Located(TopLoc_Location())
+            return exact
+        unmoved = exact.shape.wrapped.Located(TopLoc_Location())
         copied = Shape.cast(BRepBuilderAPI_Transform(unmoved, location.Transformation(), True).Shape())
-        return Solid(copied, self._carry(copied), flat=self.flat)
+        return Solid(copied, exact._carry(copied), flat=self.flat)
 
     def translate(self, v: Vec) -> Solid:
         """Moved by the vector ``v`` (mm)."""
@@ -238,6 +310,9 @@ class Solid:
         factors = [float(v)] * 3 if isinstance(v, int | float) else [float(f) for f in v]
         if len(set(factors)) > 1:
             raise NotImplementedError("the OCCT backend scales uniformly only")
+        if self._make is not None:
+            matrix = np.diag([*factors, 1.0])
+            return Solid._composite(_mesh.transformed(self.body(), matrix), (self,), lambda built: built[0].scale(v))
         transform = gp_Trsf()
         transform.SetScale(_origin(), factors[0])
         moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, transform, True).Shape())
@@ -277,6 +352,8 @@ class Solid:
     def color(self, value: str | Sequence[float], alpha: float | None = None) -> Solid:
         """This object with all its faces in one color (a CSS name, ``#rgb``, or floats)."""
         rgba = parse_color(value, alpha)
+        if self._make is not None:
+            return Solid._composite(_mesh.painted(self.body(), rgba), (self,), lambda built: built[0].color(rgba))
         parts = tuple(part.color(rgba) for part in self._parts)
         return Solid(self.shape, {_key(f): rgba for f in self.shape.faces()}, flat=self.flat, parts=parts)
 
@@ -308,31 +385,45 @@ class Solid:
         """
         if self.flat:
             return _outlines(self.shape)
-        points, triangles, owners = _closed_mesh(self.shape)
-        faces = [list(map(int, t)) for t in triangles]
+        points, triangles, colors = self.body().arrays()
         if not color:
-            return [list(map(float, p)) for p in points], faces
+            return points.tolist(), triangles.tolist()
         palette: list[list[float]] = []
         face_colors: list[int] = []
-        if self._colors:
+        if any(rgba is not None for rgba in colors):
             index: dict[RGBA, int] = {}
-            face_list = self.shape.faces()
-            for owner in owners:
-                rgba = self._colors.get(_key(face_list[owner]), UNCOLORED)
+            for found in colors:
+                rgba = UNCOLORED if found is None else found
                 if rgba not in index:
                     index[rgba] = len(palette)
                     palette.append(list(rgba))
                 face_colors.append(index[rgba])
-        return [list(map(float, p)) for p in points], faces, palette, face_colors
+        return points.tolist(), triangles.tolist(), palette, face_colors
 
     @property
     def volume(self) -> float:
-        """The volume (mm³) of a 3D solid."""
+        """The volume (mm³) of a 3D solid: exact for a leaf, of the mesh for a composite."""
+        if self._make is not None:
+            return self.body().volume
         return float(self.shape.volume)
 
     def __repr__(self) -> str:
+        if self._make is not None:
+            return f"<occt solid, a mesh of {len(self.body().arrays()[1])} triangles>"
         kind = "sketch" if self.flat else "solid"
         return f"<occt {kind} with {len(self.shape.faces())} faces>"
+
+
+def _leaf_body(shape: Shape, colors: dict[int, RGBA]) -> _mesh.Body:
+    """The mesh of a B-rep leaf; separate solids in it (an extrusion of several outlines) are united."""
+    solids = shape.solids()
+    bodies = []
+    for solid in solids if len(solids) > 1 else [shape]:
+        points, triangles, owners = _closed_mesh(solid)
+        faces = solid.faces() if colors else []
+        by_face = [colors.get(_key(face)) for face in faces]
+        bodies.append(_mesh.from_triangles(points, triangles, [by_face[o] if by_face else None for o in owners]))
+    return bodies[0] if len(bodies) == 1 else _mesh.boolean(_mesh.UNION, bodies, MESH_TOLERANCE)
 
 
 def _many(other: Solid | Sequence[Solid]) -> list[Solid]:
@@ -358,7 +449,7 @@ def _compound(faces: Sequence[Shape]) -> Shape:
 
 
 def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> Solid:
-    """``first`` combined with all ``tools`` in one operation, with the colors carried through its history."""
+    """``first`` combined with all ``tools``: 2D sketches in OpenCASCADE, 3D solids as meshes."""
     if not tools:
         return first
     if first.flat:
@@ -366,6 +457,19 @@ def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list
         if algo is None:
             raise BooleanError(f"{_name(operation)} of 2D sketches failed")
         return Solid(_unified_faces(Shape.cast(algo.Shape())), flat=True)
+    kind = {
+        BRepAlgoAPI_Fuse: _mesh.UNION,
+        BRepAlgoAPI_Cut: _mesh.DIFFERENCE,
+        BRepAlgoAPI_Common: _mesh.INTERSECTION,
+    }[operation]
+    operands = [first, *tools]
+    body = _mesh.boolean(kind, [solid.body() for solid in operands], MESH_TOLERANCE)
+    return Solid._composite(body, operands, lambda built: _exact_boolean(operation, built[0], built[1:]))
+
+
+def _exact_boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> Solid:
+    """The B-rep of a boolean: ``first`` combined with all ``tools`` in one OpenCASCADE operation,
+    with the colors carried through its history, checked and tried again if wrong."""
     parts = _leaves([first, *tools]) if operation is BRepAlgoAPI_Fuse else ()
     expected = _expected_solid(operation, first, tools)
     for attempt_first, attempt_tools in _arrangements(operation, first, tools):
@@ -377,9 +481,10 @@ def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list
     if result is not None:
         return Solid(result.shape, result._colors, parts=parts)
     raise BooleanError(
-        f"OpenCASCADE cannot compute this {_name(operation)} of {len(tools) + 1} solids: every attempt gave an "
-        "invalid or incomplete solid. The usual cause is surfaces that are tangent or nearly coincide (spheres "
-        "on the ends of cylinders of the same radius): make one a little larger (0.001 mm) or move it."
+        f"OpenCASCADE cannot compute the B-rep (for STEP) of this {_name(operation)} of {len(tools) + 1} solids: "
+        "every attempt gave an invalid or incomplete solid. The usual cause is surfaces that are tangent or nearly "
+        "coincide (spheres on the ends of cylinders of the same radius): make one a little larger (0.001 mm) or "
+        "move it."
     )
 
 
@@ -779,17 +884,17 @@ def linear_extrude(
 
 
 def hull(*objects: Solid | Sequence[Solid]) -> Solid:
-    """The convex hull of the objects: exact for 2D sketches; faceted for 3D solids, enclosing them
-    (up to :data:`HULL_MARGIN` outside their curved surfaces)."""
+    """The convex hull of the objects: exact for 2D sketches; faceted for 3D solids (in the B-rep,
+    enclosing them up to :data:`HULL_MARGIN` outside their curved surfaces)."""
     items = [o for item in objects for o in _many(item)]
     if all(item.flat for item in items):
         edges = [edge for item in items for face in item.shape.faces() for edge in face.outer_wire().edges()]
         return Solid(_upward(Face(Wire.make_convex_hull(edges))), flat=True)
-    return _hull3d(items)
+    return Solid._composite(_mesh.hull([item.body() for item in items]), items, _exact_hull)
 
 
-def _hull3d(items: list[Solid]) -> Solid:
-    """The convex hull of the meshes of 3D solids, as a polyhedral solid (coplanar triangles merged)."""
+def _exact_hull(items: list[Solid]) -> Solid:
+    """The B-rep of a 3D hull: the hull of the meshes of B-rep solids, as a polyhedron (coplanar triangles merged)."""
     import manifold3d
 
     points = np.vstack([_hull_points(item.shape) for item in items])
@@ -1107,7 +1212,7 @@ def export(solid: Solid, path: str) -> None:
         return
     if suffix != ".stl":
         raise ValueError(f"the OCCT backend exports .stl and .step, not {suffix or path}")
-    points, triangles, _ = _closed_mesh(solid.shape)
+    points, triangles, _ = solid.body().arrays()
     corners = points[triangles]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     lengths = np.linalg.norm(normals, axis=1)

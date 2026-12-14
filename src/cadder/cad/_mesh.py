@@ -1,0 +1,133 @@
+"""3D solids as triangle meshes (manifold3d), for the OpenCASCADE backend.
+
+Booleans and hulls of 3D solids are done on meshes: they take milliseconds and do not go wrong
+where surfaces are tangent or coincide. Face colors ride on the meshes' *original ids*: each
+color of a mesh made from a B-rep solid is a run of triangles with an id of its own, and manifold3d
+reports for every triangle of a result which run it came from.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+import manifold3d
+import numpy as np
+from numpy.typing import NDArray
+
+from cadder.cad._errors import BooleanError
+
+RGBA = tuple[float, float, float, float]
+
+#: Decimals (of a mm) moved vertices are rounded to
+SNAP_DECIMALS = 9
+
+UNION = manifold3d.OpType.Add
+DIFFERENCE = manifold3d.OpType.Subtract
+INTERSECTION = manifold3d.OpType.Intersect
+
+
+class Body:
+    """A closed triangle mesh and the colors of the runs it was made of (by original id)."""
+
+    __slots__ = ("_arrays", "colors", "solid")
+
+    def __init__(self, solid: Any, colors: dict[int, RGBA]) -> None:
+        self.solid = solid  #: a ``manifold3d.Manifold``
+        self.colors = colors
+        self._arrays: tuple[NDArray[np.float64], NDArray[np.int64], list[RGBA | None]] | None = None
+
+    def arrays(self) -> tuple[NDArray[np.float64], NDArray[np.int64], list[RGBA | None]]:
+        """Vertices, triangles and each triangle's color (``None``: uncolored)."""
+        if self._arrays is None:
+            mesh = self.solid.to_mesh64()
+            triangles = np.asarray(mesh.tri_verts).astype(np.int64).reshape(-1, 3)
+            points = np.asarray(mesh.vert_properties, dtype=np.float64)
+            points = points[:, :3] if len(triangles) else np.zeros((0, 3))
+            colors: list[RGBA | None] = [None] * len(triangles)
+            ends = np.asarray(mesh.run_index).astype(np.int64) // 3
+            for number, original in enumerate(np.asarray(mesh.run_original_id).tolist()):
+                rgba = self.colors.get(original)
+                if rgba is not None:
+                    start, stop = ends[number], ends[number + 1]
+                    colors[start:stop] = [rgba] * int(stop - start)
+            self._arrays = (points, triangles, colors)
+        return self._arrays
+
+    @property
+    def volume(self) -> float:
+        return float(self.solid.volume())
+
+
+def from_triangles(points: NDArray[np.float64], triangles: NDArray[np.int64], colors: Sequence[RGBA | None]) -> Body:
+    """The body of a closed mesh with a color (or ``None``) per triangle."""
+    if not len(triangles):
+        return Body(manifold3d.Manifold(), {})
+    groups: dict[RGBA | None, list[int]] = {}
+    for number, rgba in enumerate(colors):
+        groups.setdefault(rgba, []).append(number)
+    order = [number for numbers in groups.values() for number in numbers]
+    ends = np.cumsum([0, *(3 * len(numbers) for numbers in groups.values())])
+    first = manifold3d.Manifold.reserve_ids(len(groups))
+    mesh = manifold3d.Mesh64(
+        vert_properties=np.ascontiguousarray(points, dtype=np.float64),
+        tri_verts=np.ascontiguousarray(triangles[order], dtype=np.uint64),
+        run_index=np.ascontiguousarray(ends, dtype=np.uint64),
+        run_original_id=np.arange(first, first + len(groups), dtype=np.uint32),
+    )
+    solid = manifold3d.Manifold(mesh)
+    if solid.status() != manifold3d.Error.NoError:
+        raise BooleanError(f"the mesh of a solid is not a closed surface ({solid.status().name})")
+    body = Body(solid, {first + k: rgba for k, rgba in enumerate(groups) if rgba is not None})
+    body._arrays = (points, triangles, list(colors))  # as given: manifold3d reorders, and meshers care
+    return body
+
+
+def boolean(kind: Any, bodies: Sequence[Body], tolerance: float) -> Body:
+    """The union or intersection of the bodies, or the first one minus the others, without the
+    skins thinner than ``tolerance`` that facets leave where curved surfaces meet."""
+    result = manifold3d.Manifold.batch_boolean([body.solid for body in bodies], kind)
+    if result.status() != manifold3d.Error.NoError:
+        raise BooleanError(f"the boolean of {len(bodies)} solids failed ({result.status().name})")
+    colors: dict[int, RGBA] = {}
+    for body in bodies:
+        colors.update(body.colors)
+    return Body(_without_skins(result, tolerance), colors)
+
+
+def _without_skins(solid: Any, tolerance: float) -> Any:
+    """``solid`` without its separate pieces (and cavities) that are thinner on average (twice
+    their volume by their area) than ``tolerance``.
+
+    Two faceted surfaces that are one surface in the exact solids (a pin in a bore of its own
+    diameter) leave slivers between their facets, which are not material.
+    """
+    if solid.is_empty():
+        return solid
+    pieces = solid.decompose()
+    kept = [piece for piece in pieces if 2 * abs(piece.volume()) > tolerance * piece.surface_area()]
+    if len(kept) == len(pieces):
+        return solid
+    return manifold3d.Manifold.compose(kept) if kept else manifold3d.Manifold()
+
+
+def transformed(body: Body, matrix: NDArray[np.float64]) -> Body:
+    """The body moved, mirrored or scaled by a 4×4 matrix.
+
+    The vertices are snapped to a fine grid: rounding in the arithmetic would otherwise leave faces
+    that should meet a few 1e-15 mm apart, and their solids would not unite.
+    """
+    moved = body.solid.transform(np.array(matrix[:3, :4], dtype=np.float64))
+    return Body(moved.warp_batch(lambda points: np.round(points, SNAP_DECIMALS)), body.colors)
+
+
+def painted(body: Body, rgba: RGBA) -> Body:
+    """The body with all its faces in one color."""
+    solid = body.solid.as_original()
+    return Body(solid, {solid.original_id(): rgba})
+
+
+def hull(bodies: Sequence[Body]) -> Body:
+    """The convex hull of the bodies' vertices (uncolored)."""
+    points = np.vstack([body.arrays()[0] for body in bodies])
+    return Body(manifold3d.Manifold.hull_points(points).as_original(), {})

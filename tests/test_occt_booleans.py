@@ -1,7 +1,10 @@
-"""Booleans the OCCT backend is prone to get wrong: hulls of 3D solids and tangent round surfaces."""
+"""Booleans OpenCASCADE is prone to get wrong (hulls of 3D solids, tangent round surfaces), on the
+meshes the backend works with and in the B-rep it builds for STEP."""
 
+import inspect
 import math
 import random
+import sys
 from itertools import pairwise
 
 import numpy as np
@@ -12,6 +15,7 @@ pytest.importorskip("build123d")
 from cadder.cad import BooleanError, _occt
 from cadder.fem.stl import read_triangles
 from cadder.geometry import teardrop_between
+from cadder.testing import shell_count
 
 
 def open_edges(faces) -> int:
@@ -67,7 +71,8 @@ def test_a_hull_encloses_the_round_solids_it_wraps() -> None:
     wrapped = _occt.hull(ball, ball.translate([20, 0, 0]))
     assert (ball - wrapped).volume == pytest.approx(0, abs=1e-6)
     exact = math.pi * 25 * 20 + 4 / 3 * math.pi * 125
-    assert exact < wrapped.volume < exact * 1.01  # outside the balls, by a few hundredths of a mm
+    assert exact * 0.99 < wrapped.volume < exact  # inside the exact hull, as far as facets are
+    assert exact < wrapped.exact().volume < exact * 1.01  # the B-rep: outside the balls, by hundredths
 
 
 def test_a_hull_keeps_its_flat_faces_in_place() -> None:
@@ -104,7 +109,7 @@ def test_a_union_of_unions_of_tangent_solids_is_whole() -> None:
     solid = _occt.union(*capsules)
     _, faces = solid.mesh()
     assert open_edges(faces) == 0
-    assert solid.volume == pytest.approx(2060.5, rel=1e-3)
+    assert solid.volume == pytest.approx(2060.5, rel=3e-3)
 
 
 def test_a_retried_union_keeps_its_colors_and_placement() -> None:
@@ -113,20 +118,24 @@ def test_a_retried_union_keeps_its_colors_and_placement() -> None:
     points, _, palette, _ = solid.mesh(color=True)
     assert palette == [list(_occt.parse_color("red"))]
     assert np.asarray(points)[:, 2].min() > 80
-    assert solid.volume == pytest.approx(2060.5, rel=1e-3)
+    assert solid.volume == pytest.approx(2060.5, rel=3e-3)
 
 
-def test_a_boolean_opencascade_cannot_do_is_an_error_not_a_wrong_solid() -> None:
+def test_a_boolean_opencascade_cannot_do_still_works_and_is_an_error_only_for_its_brep() -> None:
     random.seed(5)
     path = [(0.0, 0.0, 0.0)]
     for _ in range(15):
         path.append(tuple(c + random.uniform(-6, 12) for c in path[-1]))
+    least = 0.98 * sum(math.pi * 16 * math.dist(a, b) for a, b in pairwise(path))
+    solid = _occt.union(*chain(path))
+    assert open_edges(solid.mesh()[1]) == 0
+    assert solid.volume > least
     try:
-        solid = _occt.union(*chain(path))
-    except BooleanError as error:
+        exact = solid.exact()
+    except BooleanError as error:  # never a wrong B-rep
         assert "union" in str(error)
     else:  # a newer OpenCASCADE may manage it
-        assert solid.volume > 0.99 * sum(math.pi * 16 * math.dist(a, b) for a, b in pairwise(path))
+        assert exact.volume > least
 
 
 def test_solids_that_only_touch_intersect_in_nothing() -> None:
@@ -135,7 +144,8 @@ def test_solids_that_only_touch_intersect_in_nothing() -> None:
     part = _occt.cube([12, 12, 8]).translate([-6, -6, -4]) - bore
     pin = _occt.cylinder(d=6, h=20)
     assert (part & pin).volume == 0
-    assert (part | pin).volume == pytest.approx(part.volume + pin.volume, rel=1e-6)
+    assert (part | pin).volume == pytest.approx(part.volume + mesh_volume(*pin.mesh()), rel=2e-3)
+    assert (part | pin).exact().volume == pytest.approx(part.exact().volume + pin.volume, rel=1e-6)
 
 
 def test_a_flat_face_the_mesher_leaves_open_is_closed() -> None:
@@ -147,3 +157,50 @@ def test_a_flat_face_the_mesher_leaves_open_is_closed() -> None:
     points, faces = plate.mesh()
     assert open_edges(faces) == 0
     assert mesh_volume(points, faces) == pytest.approx(plate.volume, rel=1e-5)
+
+
+def test_booleans_of_solids_are_meshes_until_the_brep_is_asked_for() -> None:
+    plate = _occt.cube([20, 20, 5]).color("red") - _occt.cylinder(d=6, h=20, center=True).translate([10, 10, 0])
+    moved = plate.translate([100, 0, 0]).rotate([0, 0, 90]).color("blue")
+    points, _, palette, _ = moved.mesh(color=True)
+    assert palette == [list(_occt.parse_color("blue"))]
+    assert np.asarray(points)[:, 1].min() == pytest.approx(100)
+    assert moved._built is None and plate._built is None  # nothing exact was needed so far
+    exact = moved.exact()
+    assert exact.volume == pytest.approx(2000 - math.pi * 9 * 5)
+    assert moved.volume == pytest.approx(exact.volume, rel=2e-3)
+
+
+def test_a_mirrored_or_scaled_boolean_is_right_side_out() -> None:
+    wedge = _occt.cube([4, 2, 1]) - _occt.cube([2, 2, 2]).translate([2, 1, -0.5])
+    assert wedge.mirror([1, 0, 0]).volume == pytest.approx(wedge.volume)
+    assert wedge.scale(2).volume == pytest.approx(8 * wedge.volume)
+    assert wedge.mirror([1, 0, 0]).exact().volume == pytest.approx(wedge.volume)
+
+
+def test_a_boolean_keeps_the_colors_of_its_faces() -> None:
+    solid = _occt.cube([10, 10, 10]).color("red") - _occt.cylinder(d=4, h=30, center=True).color("blue")
+    _, faces, palette, indexes = solid.mesh(color=True)
+    assert len(indexes) == len(faces)
+    assert sorted(palette) == sorted([list(_occt.parse_color("red")), list(_occt.parse_color("blue"))])
+
+
+def test_the_brep_of_a_long_chain_of_booleans_is_not_built_by_recursion() -> None:
+    solid = _occt.cube([1, 1, 1])
+    for i in range(1, 30):
+        solid = solid | _occt.cube([1, 1, 1]).translate([i, 0, 0])
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack()) + 120)
+    try:
+        assert solid.exact().volume == pytest.approx(30)
+    finally:
+        sys.setrecursionlimit(limit)
+
+
+def test_faces_that_rounding_leaves_apart_still_meet() -> None:
+    """10.5 reached in two ways, a gap of 2e-15 mm between them, as sums of dimensions can be."""
+    near = _occt.cube([10, 10.5, 10]) - _occt.cube([1, 1, 1])
+    far = (_occt.cube([10, 5, 10]) - _occt.cube([1, 1, 1])).translate([0, 10.500000000000002, 0])
+    far_again = far.translate([0, 1e-14, 0])
+    assert shell_count(near | far) == 1
+    assert shell_count(near | far_again) == 1

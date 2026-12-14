@@ -223,9 +223,13 @@ building blocks are in [`README.md`](README.md).
 - Circles are exact: **don't pass `fn=`** (deprecated; the PythonSCAD backend adds its own facets).
   The one exception is a regular polygon, `fn` up to 8: `cylinder(d=across_corners, h=t, fn=6)` is a
   hex nut.
-- A `cadder.cad.BooleanError` means OpenCASCADE cannot compute that boolean, usually because of
-  surfaces that are tangent or nearly coincide (a ball on the end of a rod of the same radius):
-  make one a little larger (0.001 mm) or move it.
+- 3D booleans and hulls are computed on meshes; their exact B-rep is built only for STEP
+  export. So a `cadder.cad.BooleanError`, which means OpenCASCADE cannot compute a boolean,
+  appears in `cadder step`, not in tests or renders: run it after changing round geometry. The
+  usual cause is surfaces that are tangent or nearly coincide (a ball on the end of a rod of the
+  same radius): make one a little larger (0.001 mm) or move it.
+- `Solid.volume` is exact for a primitive or an extrusion and the mesh's (a few tenths of a
+  percent off on round shapes) for a boolean or hull; compare volumes with a tolerance.
 - Prefer the method style for transforms (`cube(...).rotate(...).translate(...)`): it
   reads in the order the operations happen. Note that this is the reverse of the
   OpenSCAD nesting order.

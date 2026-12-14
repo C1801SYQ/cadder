@@ -371,3 +371,29 @@ passes on both backends.
   then remove the PythonSCAD backend: `cadder.cad._pythonscad`, the stubs, the CSG renders and
   `cadder csg`, the `pythonscad` extra and the CI job. The facade's types still come from the
   PythonSCAD stubs; they move into `cadder.cad` then.
+
+## 15. Meshes first, the B-rep for STEP (2026-12-14)
+
+**Problem.** With every 3D boolean done in OpenCASCADE and verified, the first project's test
+suite took 24 minutes (1 on PythonSCAD), and building the parts of its largest assembly for the
+studio 41 s. The suite ran 38 000 booleans; OpenCASCADE itself was about a ninth of their time,
+the rest meshing and checking. A 3D hull of two spheres became a B-rep of 4 000 faces.
+
+**Change.** A 3D `Solid` from a boolean or hull is a manifold3d mesh plus the recipe of its
+B-rep (`cadder.cad._mesh`). The B-rep is built, with the checks and retries of §11, only for
+STEP export. Primitives, extrusions and all of 2D stay B-rep. Face colors ride on the meshes'
+original ids.
+
+**Consequences.**
+
+| Measured on the first project | Before | After |
+|---|---|---|
+| Test suite | 24 min | 1.7 min |
+| Build the parts of the largest assembly | 41 s | 7 s |
+
+- A `BooleanError` shows up at STEP export only.
+- Booleans drop separate pieces and cavities thinner on average than `CADDER_MESH_TOL`: the
+  slivers between the facets of surfaces that coincide in the exact solids (a pin in its bore).
+- Moved meshes are snapped to 1e-9 mm, or faces that rounding leaves apart would not unite.
+- `volume` of a boolean is its mesh's; `solid.exact()` gives the B-rep.
+- STL (and so FEM) comes from the mesh boolean, not from OpenCASCADE's mesh of the B-rep.

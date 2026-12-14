@@ -38,7 +38,7 @@ def test_a_part_keeps_its_exact_surfaces_and_face_colors(plate: _occt.Solid, tmp
     part = _occt_step.read_step(target)
     assert part.name == "plate"
     assert part.solids == 1
-    assert part.volume == pytest.approx(plate.volume)
+    assert part.volume == pytest.approx(plate.exact().volume)
     assert part.colors == {(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)}
 
 
@@ -64,7 +64,7 @@ def test_an_assembly_shares_the_shape_of_a_part_placed_many_times(plate: _occt.S
     sub = root.children[4]
     assert round(sub.placement[0][3]) == 100
     assert sub.children[0].product == "plate"
-    assert sub.children[0].volume == pytest.approx(plate.volume)
+    assert sub.children[0].volume == pytest.approx(plate.exact().volume)
     assert root.children[1].colors == {(0.753, 0.753, 0.753)}
 
 
