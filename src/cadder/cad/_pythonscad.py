@@ -13,13 +13,13 @@ from pythonscad import (
     multmatrix,
     osimport,
     polygon,
-    rotate_extrude,
     square,
     translate,
     union,
 )
 from pythonscad import cylinder as _cylinder
 from pythonscad import export as _export
+from pythonscad import rotate_extrude as _rotate_extrude
 from pythonscad import sphere as _sphere
 
 from cadder.cad._step import StepNode
@@ -44,6 +44,11 @@ def circle(*args: Any, **kwargs: Any) -> Solid:
 def cylinder(*args: Any, **kwargs: Any) -> Solid:
     """A cylinder or cone of ``fn`` facets (default :data:`DEFAULT_FN`)."""
     return _faceted(_cylinder, args, kwargs)
+
+
+def rotate_extrude(*args: Any, **kwargs: Any) -> Solid:
+    """A 2D sketch turned about the Z axis, in ``fn`` facets per turn (default :data:`DEFAULT_FN`)."""
+    return _faceted(_rotate_extrude, args, kwargs)
 
 
 def sphere(*args: Any, **kwargs: Any) -> Solid:
