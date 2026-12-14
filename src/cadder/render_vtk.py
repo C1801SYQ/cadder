@@ -4,8 +4,10 @@ The solids' meshes (:meth:`cadder.cad.Solid.mesh`, in their face colors) are dra
 the same camera angles ``cadder.render.INSPECT_VIEWS`` names, in OpenSCAD's convention: ``(rx, 0,
 rz)`` is a view tilted ``rx`` degrees from looking straight down (0: from the top, 90: from the
 side), with the camera turned ``rz`` degrees counterclockwise about z (0: from the front, i.e. from -y;
-90: from +x). The distance
-is chosen to show the whole scene. VTK is the ``occt`` extra's.
+90: from +x). The distance is chosen to show the whole scene. VTK is the ``occt`` extra's.
+
+Faces are shaded here (:func:`shade`), not by VTK's lights, so that each stays close to its own
+color from every view. Transparent faces (alpha below 1) are blended by depth peeling.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
+    import vtk
+
     from cadder.cad import Solid
 
 #: Image size, background (the PythonSCAD renders' "Tomorrow" scheme) and field of view (degrees)
@@ -25,7 +29,15 @@ IMAGE_SIZE = (1600, 1200)
 BACKGROUND = (248 / 255, 248 / 255, 248 / 255)
 VIEW_ANGLE = 22.5
 #: What OpenSCAD paints faces nobody colored
-UNCOLORED = (0.9764705896377563, 0.843137264251709, 0.1725490242242813)
+UNCOLORED = (0.9764705896377563, 0.843137264251709, 0.1725490242242813, 1.0)
+#: The share of its color every face shows, what the light adds to it (up to the whole color), and
+#: where the light comes from, relative to the camera: (right, up, towards the viewer)
+AMBIENT = 0.66
+DIFFUSE = 0.38
+LIGHT = (-0.3, 0.6, 0.75)
+#: Renders are drawn this many times larger and scaled down, to smooth the edges (depth peeling
+#: does not work with the render window's own multisampling)
+SUPERSAMPLING = 2
 
 
 def camera_direction(
@@ -46,7 +58,7 @@ def camera_direction(
 
 
 def scene(solids: Sequence[Solid]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Vertices, triangles and one RGB color (0 to 1) per triangle of all ``solids`` together."""
+    """Vertices, triangles and one RGBA color (0 to 1) per triangle of all ``solids`` together."""
     points: list[np.ndarray] = []
     triangles: list[np.ndarray] = []
     colors: list[np.ndarray] = []
@@ -58,7 +70,7 @@ def scene(solids: Sequence[Solid]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         points.append(np.asarray(vertices, dtype=float).reshape(-1, 3))
         triangles.append(np.asarray(faces, dtype=np.int64).reshape(-1, 3) + offset)
         if palette:
-            table = np.asarray([p[:3] for p in palette], dtype=float)
+            table = np.asarray(palette, dtype=float)
             colors.append(table[np.asarray(indexes, dtype=np.int64)])
         else:
             colors.append(np.tile(UNCOLORED, (len(faces), 1)))
@@ -68,17 +80,38 @@ def scene(solids: Sequence[Solid]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.vstack(points), np.vstack(triangles), np.vstack(colors)
 
 
-def render_png(
-    solids: Sequence[Solid],
-    path: Path,
-    rotation: tuple[float, float, float] = (55, 0, 25),
-    size: tuple[int, int] = IMAGE_SIZE,
-) -> None:
-    """Draw ``solids`` (a part, or an assembly's placed parts) seen from ``rotation`` into the PNG ``path``."""
+def shade(
+    points: np.ndarray,
+    triangles: np.ndarray,
+    colors: np.ndarray,
+    camera: np.ndarray,
+    up: np.ndarray,
+) -> np.ndarray:
+    """The RGBA ``colors`` of the triangles as lit, seen from the position ``camera`` with ``up``
+    upwards. A face seen from behind (through a transparent one) is lit like one seen from the front."""
+    corners = points[triangles]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    away = np.einsum("ij,ij->i", normals, camera - corners.mean(axis=1)) < 0
+    normals[away] *= -1
+
+    towards = camera - (points.min(axis=0) + points.max(axis=0)) / 2
+    towards /= np.linalg.norm(towards)
+    right = np.cross(up, towards)
+    right /= np.linalg.norm(right)
+    light = np.asarray(LIGHT) @ np.vstack([right, np.cross(towards, right), towards])
+    light /= np.linalg.norm(light)
+
+    shaded = colors.copy()
+    shaded[:, :3] *= np.minimum(1.0, AMBIENT + DIFFUSE * np.maximum(0.0, normals @ light))[:, None]
+    return shaded
+
+
+def _actor(points: np.ndarray, triangles: np.ndarray, colors: np.ndarray) -> vtk.vtkActor:
+    """An unlit VTK actor drawing the triangles in exactly their RGBA colors."""
     import vtk
     from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
-    points, triangles, colors = scene(solids)
     poly = vtk.vtkPolyData()
     vtk_points = vtk.vtkPoints()
     vtk_points.SetData(numpy_to_vtk(np.ascontiguousarray(points), deep=True))
@@ -89,9 +122,9 @@ def render_png(
         numpy_to_vtkIdTypeArray(offsets, deep=True), numpy_to_vtkIdTypeArray(triangles.ravel(), deep=True)
     )
     poly.SetPolys(cell_array)
-    rgb = numpy_to_vtk(np.ascontiguousarray((colors * 255).round().astype(np.uint8)), deep=True)
-    rgb.SetName("color")
-    poly.GetCellData().SetScalars(rgb)
+    rgba = numpy_to_vtk(np.ascontiguousarray((colors * 255).round().astype(np.uint8)), deep=True)
+    rgba.SetName("color")
+    poly.GetCellData().SetScalars(rgba)
 
     mapper = vtk.vtkPolyDataMapper()
     mapper.SetInputData(poly)
@@ -100,25 +133,31 @@ def render_png(
     mapper.SetColorModeToDirectScalars()
     actor = vtk.vtkActor()
     actor.SetMapper(mapper)
-    actor.GetProperty().SetInterpolationToFlat()
-    actor.GetProperty().SetAmbient(0.35)
-    actor.GetProperty().SetDiffuse(0.65)
-    actor.GetProperty().SetSpecular(0.0)
+    actor.GetProperty().SetLighting(False)
+    return actor
 
+
+def render_png(
+    solids: Sequence[Solid],
+    path: Path,
+    rotation: tuple[float, float, float] = (55, 0, 25),
+    size: tuple[int, int] = IMAGE_SIZE,
+) -> None:
+    """Draw ``solids`` (a part, or an assembly's placed parts) seen from ``rotation`` into the PNG ``path``."""
+    import vtk
+
+    points, triangles, colors = scene(solids)
     renderer = vtk.vtkRenderer()
     renderer.SetBackground(*BACKGROUND)
-    renderer.AddActor(actor)
-    sky = vtk.vtkLight()  # a second light from above, so that upward faces are the brightest
-    sky.SetLightTypeToSceneLight()
-    sky.SetPosition(0, 0, 1)
-    sky.SetFocalPoint(0, 0, 0)
-    sky.SetIntensity(0.45)
-    renderer.AddLight(sky)
     window = vtk.vtkRenderWindow()
     window.SetOffScreenRendering(1)
-    window.SetMultiSamples(4)
+    window.SetMultiSamples(0)
+    window.SetAlphaBitPlanes(1)
     window.AddRenderer(renderer)
-    window.SetSize(*size)
+    window.SetSize(size[0] * SUPERSAMPLING, size[1] * SUPERSAMPLING)
+    renderer.SetUseDepthPeeling(1)
+    renderer.SetMaximumNumberOfPeels(100)
+    renderer.SetOcclusionRatio(0.0)
 
     direction, up = camera_direction(rotation)
     low, high = points.min(axis=0), points.max(axis=0)
@@ -128,15 +167,26 @@ def render_png(
     camera.SetFocalPoint(*center)
     camera.SetPosition(*(center + np.asarray(direction)))
     camera.SetViewUp(*up)
-    renderer.ResetCamera()  # the distance that shows every vertex
+    bounds = [bound for axis in zip(low, high, strict=True) for bound in axis]
+    renderer.ResetCamera(bounds)  # the distance that shows every vertex
+
+    lit = shade(points, triangles, colors, np.asarray(camera.GetPosition()), np.asarray(up))
+    opaque = lit[:, 3] >= 1
+    for chosen in (opaque, ~opaque):
+        if chosen.any():
+            renderer.AddActor(_actor(points, triangles[chosen], lit[chosen]))
     renderer.ResetCameraClippingRange()
     window.Render()
 
     grab = vtk.vtkWindowToImageFilter()
     grab.SetInput(window)
     grab.Update()
+    shrink = vtk.vtkImageShrink3D()
+    shrink.SetInputConnection(grab.GetOutputPort())
+    shrink.SetShrinkFactors(SUPERSAMPLING, SUPERSAMPLING, 1)
+    shrink.AveragingOn()
     writer = vtk.vtkPNGWriter()
     writer.SetFileName(str(path))
-    writer.SetInputConnection(grab.GetOutputPort())
+    writer.SetInputConnection(shrink.GetOutputPort())
     writer.Write()
     window.Finalize()
