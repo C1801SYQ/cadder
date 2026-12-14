@@ -8,6 +8,7 @@ reports for every triangle of a result which run it came from.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from typing import Any
 
@@ -19,6 +20,8 @@ from cadder.cad._errors import BooleanError
 
 RGBA = tuple[float, float, float, float]
 
+#: Linear tolerance (mm) of the triangulation of B-rep shapes, and of what counts as facet noise
+MESH_TOLERANCE = float(os.environ.get("CADDER_MESH_TOL", "0.01"))
 #: Decimals (of a mm) moved vertices are rounded to
 SNAP_DECIMALS = 9
 
@@ -92,10 +95,10 @@ def boolean(kind: Any, bodies: Sequence[Body], tolerance: float) -> Body:
     colors: dict[int, RGBA] = {}
     for body in bodies:
         colors.update(body.colors)
-    return Body(_without_skins(result, tolerance), colors)
+    return Body(without_skins(result, tolerance), colors)
 
 
-def _without_skins(solid: Any, tolerance: float) -> Any:
+def without_skins(solid: Any, tolerance: float) -> Any:
     """``solid`` without its separate pieces (and cavities) that are thinner on average (twice
     their volume by their area) than ``tolerance``.
 

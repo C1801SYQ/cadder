@@ -3,6 +3,7 @@
 import pytest
 
 from cadder.cad import cube, cylinder, sphere
+from cadder.geometry import teardrop_between
 from cadder.testing import (
     bounding_box,
     collisions,
@@ -95,3 +96,13 @@ def test_solids_that_meet_only_along_an_edge():
     pair = cube(10) | cube(10).translate([10, 10, 0])
     assert volume(pair) == pytest.approx(2000)
     assert shared_volumes(pair, [cube(5)]) == pytest.approx([125])
+
+
+def test_the_facet_slivers_of_a_pin_in_its_bore_are_no_collision() -> None:
+    """Coaxial surfaces of one diameter are faceted independently: their facets overlap, the solids do not."""
+    bore = teardrop_between(6, "z", -5, 5, (0, 0, 0), (1, 0, 0))
+    part = cube([12, 12, 8]).translate([-6, -6, -4]) - bore
+    pin = cylinder(d=6, h=20)
+    assert shared_volumes(part, [pin]) == [0.0]
+    assert collisions([part, pin]) == []
+    assert shared_volumes(part, [cylinder(d=6.2, h=20)])[0] > 0.5  # a press fit is one

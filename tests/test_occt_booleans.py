@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("build123d")
 
-from cadder.cad import BooleanError, _occt
+from cadder.cad import BACKEND, BooleanError, _occt
 from cadder.fem.stl import read_triangles
 from cadder.geometry import teardrop_between
 from cadder.testing import shell_count
@@ -138,6 +138,7 @@ def test_a_boolean_opencascade_cannot_do_still_works_and_is_an_error_only_for_it
         assert exact.volume > least
 
 
+@pytest.mark.skipif(BACKEND != "occt", reason="teardrop_between builds with the selected backend")
 def test_solids_that_only_touch_intersect_in_nothing() -> None:
     """A pin in a bore of its own diameter: their facets overlap slightly, the solids do not."""
     bore = teardrop_between(6, "z", -5, 5, (0, 0, 0), (1, 0, 0))

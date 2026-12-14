@@ -126,7 +126,10 @@ def _shared(a: _Mesh, b: _Mesh) -> float:
     """The volume two solids share; solids whose boxes don't meet are not intersected."""
     if np.any(a.low >= b.high) or np.any(b.low >= a.high):
         return 0.0
-    return float((a.manifold ^ b.manifold).volume())
+    from cadder.cad._mesh import MESH_TOLERANCE, without_skins  # (importing cadder.cad picks the backend)
+
+    # without the slivers between the facets of surfaces that coincide, as `a & b` drops them
+    return float(without_skins(a.manifold ^ b.manifold, MESH_TOLERANCE).volume())
 
 
 def shared_volumes(solid: Solid, others: Iterable[object]) -> list[float]:
