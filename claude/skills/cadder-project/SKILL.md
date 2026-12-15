@@ -34,6 +34,7 @@ parts, loads, layout) → the project. cadder never imports a project.
 | `cadder fem-status` | Which FEM verdicts are missing or stale |
 | `cadder diff [A [B]]` | What changed between revisions |
 | `cadder plates ASSEMBLY` | Printed parts laid out on print beds |
+| `cadder bom [ASSEMBLY]` | Every listed part with its count |
 | `cadder cutlist ASSEMBLY` | Parts cut from stock and sheet, grouped by stock |
 | `cadder studio` | The project in the browser |
 | `cadder drilling [NAMES]` | Drilling templates of the project's boards |
@@ -56,6 +57,25 @@ A project may wrap them in `make` targets; `cadder` is its only command line.
 - Assemblies connect handles (z = the contact face's outward normal); screws into modeled
   threads go in with `fasten`.
 - Mark assumed values `ASSUMED`; measure with a caliper before designing around a dimension.
+
+## Design for making
+
+Before adding a part: can it be left out, bought, made by a simpler process, cut from a stock size, or
+made identical to one that exists? The principles are in cadder's `CONTRIBUTING.md` §2, and what is
+cheap for this project is in its design brief (`Project.notes["design"]`, usually
+`docs/design-brief.md`). If it has none, ask the owner what tools and sources they have.
+
+Ask the **`cadder:design-reviewer`** sub-agent for an independent, advisory review:
+
+- **Before modelling** a new mechanism or group of parts: scope "proposal", with the proposal's text
+  (what it does, the parts, the process and stock of each).
+- **At a milestone,** at the latest before parts are made or ordered: scope "assembly", with the
+  assembly's name.
+
+Not after every change: a review of a whole assembly took about 200,000 tokens in its trial, and
+each suggestion taken up late costs new FEM checks. Check its claims, then bring the suggestions worth it to the owner
+with a recommendation; don't apply them unasked. Record rejected ones with their reason in the
+decision log, so the next review doesn't raise them again.
 
 ## FEM
 

@@ -33,7 +33,7 @@ the notification instead of polling. The reasoning and the planned tools are in
 ## The Claude Code plugin
 
 `claude/` is cadder's Claude Code plugin (listed by `.claude-plugin/marketplace.json`): the
-`fem-analyst` sub-agent and the `cadder-project` skill, shared by every project built on cadder.
+`fem-analyst` and `design-reviewer` sub-agents and the `cadder-project` skill, shared by every project built on cadder.
 Keep them generic: a project's specifics reach them through `cadder part --json` (including the
 project's `notes`), never through text in the plugin. A changed agent definition only loads in a
 new session, after the plugin is updated (`claude plugin marketplace update cadder`).
