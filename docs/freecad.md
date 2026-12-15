@@ -17,6 +17,12 @@ conda-forge). Locally: `CADDER_FREECAD_BIN_DIR=/Applications/FreeCAD.app/Content
 make test` (or only `pytest tests/test_freecad.py`). FreeCAD's own Python must have `lxml` (the
 macOS app has it; conda's needs `conda install lxml`).
 
+Known: with conda-forge's FreeCAD 26.3 on Linux (aarch64 and x86_64, tried in containers) `freecadcmd`
+ends with a segmentation fault (exit -11) after it has written a file built from STL meshes
+(`brep=False`, the PythonSCAD path), so `build_assembly` reports a failure and
+`test_the_gui_opens_the_shapes_visible_and_colored[meshes]` fails there; the B-rep path, the default,
+exits cleanly and its 15 other tests pass. The macOS app does not do it.
+
 On the `occt` backend every part in the file is an exact solid (a `Part::Feature`: its faces and
 edges can be picked, measured and used for more joints); on the deprecated PythonSCAD backend it is a
 mesh. A boolean OpenCASCADE cannot build (see `BooleanError`) fails the export, as it fails
