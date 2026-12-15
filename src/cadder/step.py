@@ -73,9 +73,7 @@ def export_steps(
     """Export parts and assemblies of the project as STEP (default: its assemblies and the parts it
     makes); returns the paths."""
     if cad.BACKEND != "occt":
-        raise RuntimeError(
-            "STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default"
-        )
+        raise RuntimeError("STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default")
     project.check_design()
     parts, assemblies = project.parts(), project.assemblies()
     default = [*(n for n, p in parts.items() if p.kind.made), *(n for n in assemblies if n not in parts)]

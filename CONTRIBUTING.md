@@ -29,7 +29,11 @@ Follow [`CODING_STANDARDS.md`](CODING_STANDARDS.md) for every change.
 
 **cadder itself:** `make check` and `make test` pass (they run on the fixture project). A new
 building block gets a test and a line in the README's table. Check that the projects you
-develop with still pass (`make check test` there; they install cadder editable).
+develop with still pass (`make check test` there; they install cadder editable). The tests that
+need FreeCAD (`tests/test_freecad.py`, `tests/test_cpsk_freecad.py`) are skipped where it is not
+installed, in the regular CI included: after changing `cadder.freecad` or the CPSK addon run them
+here (`CADDER_FREECAD_BIN_DIR=.../FreeCAD.app/Contents/Resources/bin`) or start the `FreeCAD tests`
+workflow (Actions, on demand).
 
 **Before handing over a CAD change in a project:**
 - `make check` and `make test` pass; `cadder stl` regenerates the STLs and `cadder render` the

@@ -1,10 +1,21 @@
 # FreeCAD assemblies
 
 `cadder freecad [NAMES] [--export-only]` builds each of the project's FreeCAD assemblies
-(`Project.freecad_assemblies`) into `freecad/<name>.FCStd`, a FreeCAD 1.x Assembly whose parts
+(`Project.freecad_assemblies`) into `freecad/<name>.FCStd`, a FreeCAD Assembly (the Assembly workbench of 1.0 and later) whose parts
 can be dragged along their joints. The project derives an assembly from an assembly model, or
-defines one by hand in plain Python (`cadder.freecad.model`); cadder exports and builds it. Needs FreeCAD 1.x for the build
+defines one by hand in plain Python (`cadder.freecad.model`); cadder exports and builds it. Needs FreeCAD for the build
 (`freecadcmd`, found in `CADDER_FREECAD_BIN_DIR`); the export needs only cadder.
+
+**Versions and tests.** The build and the file's GUI state were verified with **FreeCAD 26.3
+only** (macOS app, and conda-forge's Linux build, see below). The prototypes in `gui_document.xml`
+come from files saved by 1.1.3 and 26.3; 26.3 rejects the older stubs, and no other version has
+been tried since. `tests/test_freecad.py` runs FreeCAD headless (its GUI too, off screen) and is
+**skipped where FreeCAD is not installed, so in the regular CI** (`ci.yml`); one test of the
+GuiDocument that needs no FreeCAD runs everywhere. To run the FreeCAD tests on GitHub use the
+manually started workflow `freecad.yml` (Actions > FreeCAD tests > Run workflow; FreeCAD from
+conda-forge). Locally: `CADDER_FREECAD_BIN_DIR=/Applications/FreeCAD.app/Contents/Resources/bin
+make test` (or only `pytest tests/test_freecad.py`). FreeCAD's own Python must have `lxml` (the
+macOS app has it; conda's needs `conda install lxml`).
 
 On the `occt` backend every part in the file is an exact solid (a `Part::Feature`: its faces and
 edges can be picked, measured and used for more joints); on the deprecated PythonSCAD backend it is a
@@ -83,7 +94,7 @@ MACHINE = FreeCadAssembly(
    (`freecad/<name>/brep/*.brep`, OpenCASCADE's exact solids, on `occt`; `stl/*.stl` otherwise)
    and `freecad/<name>/manifest.json`.
 2. **Build** (`cadder.freecad.build`, run by `freecadcmd` with the manifest path in
-   `CADDER_FREECAD_MANIFEST`; no GUI or display needed, so it runs in CI): one `App::Part` (a `Part::Feature` solid, or a mesh)
+   `CADDER_FREECAD_MANIFEST`; no GUI or display needed): one `App::Part` (a `Part::Feature` solid, or a mesh)
    per distinct shape (shared ones are hidden masters in a hidden "Parts" group, the assembly
    holds an `App::Link` per use), an `App::Part` per rigid body holding its components, the
    grounded body, the explicit joints, then `solve()`. It writes `GuiDocument.xml` into the file itself (visibility, colors and the

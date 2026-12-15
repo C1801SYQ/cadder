@@ -260,6 +260,26 @@ def test_the_fem_stl_is_made_from_the_brep(tmp_path) -> None:
     assert (tmp_path / "fem.stl").read_text() != (tmp_path / "facets.stl").read_text()
 
 
+def test_the_fem_stl_is_the_same_in_every_process(tmp_path) -> None:
+    """A verdict is stale when the hash of the cleaned STL changes, so the STL of one part must
+    not depend on the process (hash seeds, set orders) that wrote it."""
+    code = (
+        "import sys; from types import SimpleNamespace; from pathlib import Path\n"
+        "from cadder.cad import _occt; from cadder.report import export_part_stl\n"
+        "post = _occt.cylinder(d=10, h=5)\n"
+        "hole = _occt.cylinder(d=3, h=20).translate([2, 1, -5])\n"
+        "solid = post | post.rotate([0, 0, 7]).translate([0, 0, 3]) - hole\n"
+        "export_part_stl('post', Path(sys.argv[1]), {'post': SimpleNamespace(analysis_geometry=lambda: solid)})"
+    )
+    written = []
+    for seed in ("1", "2"):
+        env = {**os.environ, "CADDER_BACKEND": "occt", "CADDER_MESH_TOL": "0.1", "PYTHONHASHSEED": seed}
+        target = tmp_path / f"{seed}.stl"
+        subprocess.run([sys.executable, "-c", code, str(target)], env=env, check=True)
+        written.append(target.read_bytes())
+    assert written[0] == written[1] and len(written[0]) > 1000
+
+
 def test_the_stl_of_a_moved_brep_is_opencascades_triangulation(tmp_path) -> None:
     """Moving it must not send its triangles through manifold3d, which may split flat faces otherwise."""
     plate = _occt.linear_extrude(_occt.square([20, 10]) - _occt.circle(d=4).translate([5, 5]), height=2)

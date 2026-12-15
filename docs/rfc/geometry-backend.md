@@ -307,7 +307,7 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
   an instance repainted (`color=`) gets a copy of its own, because XCAF colors belong to the shape.
 - **Reader** (`read_step`): the same document read back as a tree (names, placements, solids,
   volume, face colors), for the tests and for checking a file.
-- **Checked in FreeCAD 1.x:** the fixture's `slide` and `stack` assemblies open with every
+- **Checked in a FreeCAD 1.x** (the exact version was not recorded; only 26.3 is known to work, §16): the fixture's `slide` and `stack` assemblies open with every
   solid valid, the instance and part names as labels.
 - Not done: assembly joints and motion (the FreeCAD export keeps them), STEP of a sub-assembly
   by path, units other than mm, colors by face on repeated-and-repainted instances beyond one color.
@@ -417,6 +417,9 @@ original ids.
   embedded file"), mesh files included: its origin and datum view providers have more properties
   than the one-property stub the prototypes had. All origins and joints showed, and no component
   had its color. The prototypes for them now come from a file 26.3 saved; those for shapes too.
-  Only 26.3 was tried.
+  Only 26.3 was tried; the prototypes still mix files saved by 1.1.3 and 26.3. The FreeCAD tests
+  are skipped in the regular CI (it installs no FreeCAD); a FreeCAD-free test checks the built
+  GuiDocument (placeholders, `file=` entries, `Count`), and `freecad.yml` runs the FreeCAD tests
+  on demand (conda-forge's FreeCAD 26.3).
 - **First project:** its 275-component assembly (38 shared shapes, 65 files, 1.7 MB) builds in 48 s
   and opens in the GUI in 1.6 s.

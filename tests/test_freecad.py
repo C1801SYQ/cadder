@@ -386,7 +386,7 @@ class _Fake:
         type_id: str,
         *,
         derived: tuple[str, ...] = (),
-        owner: "_Fake | None" = None,
+        owner: _Fake | None = None,
         rgb: tuple[int, int, int] = (10, 20, 30),
     ) -> None:
         self.Name, self.TypeId, self.RGB, self.Transparency = name, type_id, rgb, 25
@@ -397,7 +397,7 @@ class _Fake:
     def isDerivedFrom(self, type_id: str) -> bool:  # noqa: N802 (FreeCAD's name)
         return type_id in self._derived or type_id == self.TypeId
 
-    def getParentGeoFeatureGroup(self) -> "_Fake | None":  # noqa: N802
+    def getParentGeoFeatureGroup(self) -> _Fake | None:  # noqa: N802
         return self._owner
 
 
@@ -476,4 +476,3 @@ def test_the_gui_document_is_complete_without_freecad(tmp_path: Path, monkeypatc
         if file:  # file="" is what FreeCAD itself saves for an empty list
             assert file in names, f"{element.tag} names {file!r}, which is not in the file"
     assert gui.find("Camera").get("settings") == "OrthographicCamera {}"  # type: ignore[union-attr]
-
