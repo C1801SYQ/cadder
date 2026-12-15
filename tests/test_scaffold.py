@@ -1,5 +1,6 @@
 """``cadder init`` writes a working project: its checks, commands and own tests pass."""
 
+import json
 import os
 import subprocess
 import sys
@@ -28,6 +29,18 @@ def test_init_writes_a_project_that_passes_its_own_tests(tmp_path: Path) -> None
     config = tomllib.loads((project / "pyproject.toml").read_text())
     assert config["tool"]["cadder"]["project"] == "widget.project:PROJECT"
     assert config["tool"]["uv"]["sources"]["cadder"]["editable"] is True
+
+    part = subprocess.run(
+        [sys.executable, "-m", "cadder", "part", "bracket", "--json"],
+        cwd=project,
+        env=_env(project),
+        capture_output=True,
+        text=True,
+    )
+    assert part.returncode == 0, part.stderr
+    notes = json.loads(part.stdout)["notes"]
+    assert {"fem", "design"} <= notes.keys()  # what the plugin's sub-agents read
+    assert all((project / path).is_file() for path in notes.values())
 
     check = subprocess.run(
         [sys.executable, "-m", "cadder", "check"], cwd=project, env=_env(project), capture_output=True, text=True

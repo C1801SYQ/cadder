@@ -1,5 +1,6 @@
 """The machine-wide memory pool of the FEM solves (``cadder.fem.pool``): no CalculiX, a 10 GB budget."""
 
+import contextlib
 import json
 import os
 import subprocess
@@ -21,8 +22,15 @@ def budget(monkeypatch):
 
 
 def held() -> float:
-    """GB the leases in the pool directory hold."""
-    return sum(json.loads(f.read_text())["gb"] for f in (pool.pool_dir() / "leases").glob("*.json"))
+    """GB the leases in the pool directory hold. Under the pool's lock, so none is granted while they
+    are read; a release doesn't take the lock, so one may vanish."""
+    state = pool._Pool(pool.pool_dir())
+    total = 0.0
+    with state.locked():
+        for lease in state.leases.glob("*.json"):
+            with contextlib.suppress(FileNotFoundError):
+                total += json.loads(lease.read_text())["gb"]
+    return total
 
 
 def tickets() -> int:

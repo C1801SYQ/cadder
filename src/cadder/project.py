@@ -122,8 +122,9 @@ class Project:
     params_file: str | None = None
     #: FEM verdicts file, relative to ``root``
     verdicts_file: str = "fem/verdicts.toml"
-    #: the project's own notes by topic (``{"fem": "docs/fem.md"}``), relative to ``root``: shown
-    #: with a part's data (``part --json``) so a reviewer such as the FEM sub-agent finds them
+    #: the project's own notes by topic (``{"fem": "docs/fem.md", "design": "docs/design-brief.md"}``),
+    #: relative to ``root``: shown with a part's data (``part --json``) so the FEM and design review
+    #: sub-agents find them
     notes: Mapping[str, str] = field(default_factory=dict)
     #: the printer's bed (x, y in mm): the default for laying out print plates
     print_bed_mm: tuple[float, float] = (220, 220)
