@@ -311,7 +311,7 @@ def _csg_command(
     name: Annotated[str, typer.Argument(help="Part or assembly name.")],
     out: Annotated[Path | None, typer.Option(help="Write to this file (default: standard output).")] = None,
 ) -> None:
-    """Print a part or assembly as OpenSCAD CSG, for the PythonSCAD app (``preview.py``).
+    """Print a part or assembly as OpenSCAD CSG, for the PythonSCAD app (PythonSCAD backend only, deprecated).
 
     ``import()`` paths are relative to the output file's folder, or to the current folder.
     """

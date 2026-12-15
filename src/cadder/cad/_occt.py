@@ -24,12 +24,13 @@ from __future__ import annotations
 
 import functools
 import math
+import numbers
 import os
 import tempfile
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeIs
 
 import numpy as np
 from build123d import Color, Compound, Face, Shape, Shell, Wire
@@ -285,7 +286,7 @@ class Solid:
 
     def rotate(self, v: Vec | float) -> Solid:
         """Rotated about x, then y, then z (degrees: OpenSCAD's order), about the origin."""
-        x, y, z = (0.0, 0.0, float(v)) if isinstance(v, int | float) else (*map(float, v), 0.0, 0.0)[:3]
+        x, y, z = (0.0, 0.0, float(v)) if _is_number(v) else (*map(float, v), 0.0, 0.0)[:3]
         cx, sx = math.cos(math.radians(x)), math.sin(math.radians(x))
         cy, sy = math.cos(math.radians(y)), math.sin(math.radians(y))
         cz, sz = math.cos(math.radians(z)), math.sin(math.radians(z))
@@ -306,7 +307,7 @@ class Solid:
 
     def scale(self, v: Vec | float) -> Solid:
         """Scaled about the origin (by one factor: a uniform scaling)."""
-        factors = [float(v)] * 3 if isinstance(v, int | float) else [float(f) for f in v]
+        factors = [float(v)] * 3 if _is_number(v) else [float(f) for f in v]
         if len(set(factors)) > 1:
             raise NotImplementedError("the OCCT backend scales uniformly only")
         if self._make is not None:
@@ -363,9 +364,22 @@ class Solid:
     def __or__(self, other: Solid | Sequence[Solid]) -> Solid:
         return _boolean(BRepAlgoAPI_Fuse, self, _many(other))
 
-    __add__ = __or__
+    def __add__(self, other: Solid | Sequence[Solid] | Vec) -> Solid:
+        """The union, or (with a vector of numbers) this moved by it, as PythonSCAD does."""
+        if _is_vector(other):
+            return self.translate(other)
+        return self | other
 
-    def __sub__(self, other: Solid | Sequence[Solid]) -> Solid:
+    def __mul__(self, factor: float | Vec) -> Solid:
+        """This scaled by a factor (or a vector of equal factors), as PythonSCAD does."""
+        if _is_number(factor) or _is_vector(factor):
+            return self.scale(factor)
+        return NotImplemented
+
+    def __sub__(self, other: Solid | Sequence[Solid] | Vec) -> Solid:
+        """The difference, or (with a vector of numbers) this moved by its opposite, as PythonSCAD does."""
+        if _is_vector(other):
+            return self.translate([-float(c) for c in other])
         return _boolean(BRepAlgoAPI_Cut, self, _many(other))
 
     def __and__(self, other: Solid | Sequence[Solid]) -> Solid:
@@ -425,6 +439,16 @@ def _leaf_body(shape: Shape, colors: dict[int, RGBA]) -> _mesh.Body:
         by_face = [colors.get(_key(face)) for face in faces]
         bodies.append(_mesh.from_triangles(points, triangles, [by_face[o] if by_face else None for o in owners]))
     return bodies[0] if len(bodies) == 1 else _mesh.boolean(_mesh.UNION, bodies, MESH_TOLERANCE)
+
+
+def _is_number(value: object) -> TypeIs[float]:
+    """Whether ``value`` is a number (a NumPy one included)."""
+    return isinstance(value, numbers.Real)
+
+
+def _is_vector(other: object) -> TypeIs[Sequence[float]]:
+    """Whether ``other`` is a vector of numbers (a translation), not a solid or a list of solids."""
+    return isinstance(other, Sequence | np.ndarray) and len(other) > 0 and all(_is_number(c) for c in other)
 
 
 def _many(other: Solid | Sequence[Solid]) -> list[Solid]:
@@ -798,6 +822,8 @@ def _upward(face: Face) -> Face:
 def union(*objects: Solid | Sequence[Solid]) -> Solid:
     """The union of the objects (or of one list of them)."""
     flat = [o for item in objects for o in _many(item)]
+    if not flat:
+        raise ValueError("union of nothing: give it at least one solid")
     return flat[0] | flat[1:] if len(flat) > 1 else flat[0]
 
 

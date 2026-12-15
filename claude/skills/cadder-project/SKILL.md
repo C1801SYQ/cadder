@@ -124,5 +124,5 @@ it is committed. Do not start a project session with uncommitted cadder edits in
 ## Starting a new project
 
 `cadder init PATH --name PACKAGE` writes a complete small project (package, tests, Makefile,
-preview script, CLAUDE.md, the plugin enabled in `.claude/settings.json`); see cadder's README,
+CLAUDE.md, the plugin enabled in `.claude/settings.json`); see cadder's README,
 "Starting a project".

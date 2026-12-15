@@ -398,6 +398,36 @@ def test_the_function_forms_agree(name: str) -> None:
         np.testing.assert_allclose(other, one, atol=1e-6)
 
 
+OPERATORS: dict[str, Build] = {
+    "solid + vector": lambda m: m.cube([1, 2, 3]) + [5, -6, 7],  # noqa: RUF005
+    "solid - vector": lambda m: m.cube([1, 2, 3]) - (5, -6, 7),
+    "solid * number": lambda m: m.cube([1, 2, 3]) * 2,
+    "solid * equal factors": lambda m: m.cube([1, 2, 3]) * [2, 2, 2],
+    "solid + solid": lambda m: m.cube(2) + m.cube(2).translate([1, 1, 1]),
+    "solid - list of solids": lambda m: m.cube(4) - [m.cube(1).translate([-1, 0, 0]), m.cube(1).translate([3, 3, 3])],
+}
+
+
+@pytest.mark.parametrize("name", OPERATORS)
+def test_the_operators_agree(name: str) -> None:
+    mesh_based, exact = both(OPERATORS[name])
+    for one, other in zip(stats(mesh_based), stats(exact), strict=True):
+        np.testing.assert_allclose(other, one, atol=1e-6)
+
+
+def test_numpy_numbers_work_where_python_numbers_do() -> None:
+    cube = _occt.cube([1, 2, 3])
+    np.testing.assert_allclose(stats(cube.rotate(np.int64(90)))[1], stats(cube.rotate(90))[1])
+    np.testing.assert_allclose(stats(cube.rotate(np.array([0, 0, 90.0])))[2], stats(cube.rotate([0, 0, 90]))[2])
+    assert stats(cube * np.float64(2))[0] == pytest.approx(8 * 6)
+    np.testing.assert_allclose(stats(cube + np.array([1, 2, 3]))[1], [1, 2, 3])
+
+
+def test_a_union_of_nothing_says_so() -> None:
+    with pytest.raises(ValueError, match="union of nothing"):
+        _occt.union([])
+
+
 SQUARE_WITH_HOLE = "M0,0H20V20H0Z M5,5H15V15H5Z"
 SVG_SHAPES = {
     "unfilled rectangle": ('<rect width="20" height="20" fill="none" stroke="#000"/>', 400),
