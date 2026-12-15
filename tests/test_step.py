@@ -142,7 +142,9 @@ def test_the_default_is_the_assemblies_and_the_made_parts(tmp_path: Path) -> Non
 def test_the_pythonscad_backend_says_what_it_needs(tmp_path: Path) -> None:
     result = run_step("plate", out=tmp_path, backend="pythonscad")
     assert result.returncode != 0
-    assert "CADDER_BACKEND=occt" in result.stderr + result.stdout
+    output = result.stderr + result.stdout
+    assert "CADDER_BACKEND=occt" in output
+    assert "pip install" not in output  # no extra to install: the OpenCASCADE packages are dependencies
 
 
 @pytest.mark.parametrize("repaint", [None, "Red"])

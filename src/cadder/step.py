@@ -74,7 +74,7 @@ def export_steps(
     makes); returns the paths."""
     if cad.BACKEND != "occt":
         raise RuntimeError(
-            "STEP export needs the OpenCASCADE backend: set CADDER_BACKEND=occt (pip install cadder[occt])"
+            "STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default"
         )
     project.check_design()
     parts, assemblies = project.parts(), project.assemblies()

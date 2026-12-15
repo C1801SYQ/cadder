@@ -12,9 +12,10 @@ Status: **draft, refined; phases 1–4 done, phase 5 half done (occt is the defa
 4. **FEM from the B-rep is in this plan** (phase 6): gmsh meshes the exact geometry, bonded
    checks get conforming meshes. Results change for every project, so it is scheduled after
    the backend is the default, in steps that can be reviewed separately.
-5. **`fn=` warns immediately** (a `DeprecationWarning` on every use, on either backend) so
-   projects clean it up during migration; it is still accepted, and ignored on OCCT. Removed
-   once projects have migrated.
+5. **`fn=` warns immediately** (a `DeprecationWarning` on every use that the OCCT backend ignores,
+   i.e. above 8 sides; the PythonSCAD backend does not warn, see §11) so projects clean it up
+   during migration; it is still accepted, and ignored on OCCT. Removed once projects have
+   migrated.
 6. **The studio is the only preview.** `cadder csg` and `preview.py` go with PythonSCAD; no
    viewer launcher.
 7. **Parity tolerances are per part class**, documented with the tests: tight for flat and
@@ -254,8 +255,8 @@ the stub file moves into `cadder.cad` as its real typing when the second backend
 
 ## 11. Phase 2: done
 
-`cadder.cad._occt` (`CADDER_BACKEND=occt`, extra `occt`: build123d, `cadquery-ocp-novtk`,
-manifold3d for 3D hulls) implements the whole facade: primitives, 2D shapes, `linear_extrude`,
+`cadder.cad._occt` (`CADDER_BACKEND=occt`; its packages, build123d, `cadquery-ocp-novtk` and
+manifold3d for 3D hulls, were an `occt` extra then and are dependencies of cadder since §14) implements the whole facade: primitives, 2D shapes, `linear_extrude`,
 booleans with colors kept through the operation's history, transforms, `align` (mirror images
 included), `offset` (including OpenSCAD's `chamfer=True`), `hull` (exact in 2D, faceted in 3D),
 SVG import, `mesh()` (welded, outward triangles, palette) and ASCII STL export.
@@ -320,7 +321,7 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
   own renders of the fixture's `slide` assembly: `(rx, 0, rz)` looks from `rx` degrees off the
   vertical, the camera turned `rz` degrees counterclockwise about z from the front (-y), so the
   app's "left" view looks from +x. Silhouette overlap (IoU) with the app: iso 0.96, iso_rear 0.97,
-  front, rear 0.96, top 0.97, left 0.91, right 0.93. VTK joins the `occt` extra.
+  front, rear 0.96, top 0.97, left 0.91, right 0.93. VTK joined the OCCT packages (a dependency of cadder since §14).
 - **`cadder csg` and `preview.py`** stay PythonSCAD's: on `occt` the command says so. (RFC
   decision 6: they go with PythonSCAD, in phase 5.)
 - **Studio, diff, cut list** needed no change: they use `mesh()` and `export()`, and the whole
@@ -390,7 +391,10 @@ original ids.
 | Test suite | 24 min | 1.7 min |
 | Build the parts of the largest assembly | 41 s | 7 s |
 
-- A `BooleanError` shows up at STEP export only.
+- A `BooleanError` shows up where the B-rep of a boolean is built (STEP export, `cadder freecad`,
+  the FEM export) and, rarely, at the first mesh use of a solid whose tessellation is not a
+  closed surface (`_mesh.from_triangles`). A solid that cannot be meshed without holes (degenerate
+  faces) is a plain `RuntimeError`, as no boolean is involved.
 - Booleans drop separate pieces and cavities thinner on average than `CADDER_MESH_TOL`: the
   slivers between the facets of surfaces that coincide in the exact solids (a pin in its bore).
 - Moved meshes are snapped to 1e-9 mm, or faces that rounding leaves apart would not unite.
@@ -398,7 +402,7 @@ original ids.
 - Print STL comes from the mesh boolean. The FEM STL comes from the B-rep, as before: at the FEM
   export's coarse facets the mesh boolean left needles, which moved results (one part's
   utilization from 0.82 to 1.16, another from MARGINAL to INCONCLUSIVE). A `BooleanError` can
-  therefore also come from `cadder fem`.
+  therefore also come from `cadder fem` (and `cadder freecad`, §16).
 
 ## 16. FreeCAD export from B-rep solids (2026-12-15)
 

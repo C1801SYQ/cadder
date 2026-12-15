@@ -59,7 +59,7 @@ def sphere(*args: Any, **kwargs: Any) -> Solid:
 def export_step(root: StepNode, path: str) -> None:
     """STEP needs exact solids: the PythonSCAD backend only has meshes."""
     raise NotImplementedError(
-        "STEP export needs the OpenCASCADE backend: set CADDER_BACKEND=occt (pip install cadder[occt])"
+        "STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default"
     )
 
 

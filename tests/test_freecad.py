@@ -372,3 +372,108 @@ def test_the_gui_opens_the_shapes_visible_and_colored(brep: bool, tmp_path: Path
     assert all(s["visible"] for s in found["shapes"].values())
     orange = {tuple(round(c, 2) for c in s["color"][:3]) for s in found["shapes"].values()}
     assert (1.0, 0.65, 0.0) in orange and len(orange) > 2, orange  # the model's own colors
+
+
+# --- GuiDocument.xml, built without FreeCAD -------------------------------------------------------
+
+
+class _Fake:
+    """Enough of a FreeCAD object for ``add_gui_state``: a name, a type, and what kind of thing it is."""
+
+    def __init__(
+        self,
+        name: str,
+        type_id: str,
+        *,
+        derived: tuple[str, ...] = (),
+        owner: "_Fake | None" = None,
+        rgb: tuple[int, int, int] = (10, 20, 30),
+    ) -> None:
+        self.Name, self.TypeId, self.RGB, self.Transparency = name, type_id, rgb, 25
+        self._derived, self._owner = derived, owner
+        if type_id == "App::FeaturePython" and name.startswith("Ground"):
+            self.ObjectToGround = None
+
+    def isDerivedFrom(self, type_id: str) -> bool:  # noqa: N802 (FreeCAD's name)
+        return type_id in self._derived or type_id == self.TypeId
+
+    def getParentGeoFeatureGroup(self) -> "_Fake | None":  # noqa: N802
+        return self._owner
+
+
+class _FakeDocument:
+    def __init__(self, objects: list[_Fake]) -> None:
+        self.Objects = objects
+
+    def getObject(self, name: str) -> _Fake:  # noqa: N802
+        return next(o for o in self.Objects if o.Name == name)
+
+
+def _build_module(monkeypatch: pytest.MonkeyPatch) -> object:
+    """The build script imported with stand-ins for FreeCAD's modules (it runs in FreeCAD's Python)."""
+    import importlib.util
+    import sys
+    import types
+
+    for name in ("FreeCAD", "Mesh", "Part", "JointObject"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    sys.modules["FreeCAD"].getResourceDir = lambda: "/nowhere"  # type: ignore[attr-defined]
+    import cadder.freecad.export as export
+
+    path = Path(export.__file__).with_name(BUILD_SCRIPT)
+    spec = importlib.util.spec_from_file_location("cadder_fcstd_build_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_gui_document_is_complete_without_freecad(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every kind of object gets an entry made from its prototype, with no placeholder left, every
+    ``file=`` it names in the zip, and ``Count`` right. The FreeCAD tests are skipped where FreeCAD
+    is not installed; this one is not."""
+    pytest.importorskip("lxml")
+    module = _build_module(monkeypatch)
+    master = _Fake("Master", "App::Part")
+    body = _Fake("Body", "App::Part")
+    objects = [
+        _Fake("Assembly", "Assembly::AssemblyObject"),
+        _Fake("Joints", "Assembly::JointGroup"),
+        _Fake("Parts", "App::DocumentObjectGroup"),
+        body,
+        master,
+        _Fake("Link", "App::Link"),
+        _Fake("Mesh_shape", "Mesh::Feature", owner=body),
+        _Fake("Mesh_master", "Mesh::Feature", owner=master),
+        _Fake("Solid", "Part::Feature", owner=body),
+        _Fake("Solid_master", "Part::Feature", owner=master),
+        _Fake("Joint", "App::FeaturePython"),
+        _Fake("Ground_base", "App::FeaturePython"),
+        _Fake("Origin", "App::Origin"),
+        _Fake("X_Axis", "App::Line", derived=("App::DatumElement",)),
+        _Fake("Lcs", "PartDesign::CoordinateSystem", derived=("App::LocalCoordinateSystem",)),
+    ]
+    monkeypatch.setattr(module, "assembly_corners", lambda asm: [])
+    monkeypatch.setattr(module, "isometric_camera", lambda corners: "OrthographicCamera {}")
+    fcstd = tmp_path / "x.FCStd"
+    with zipfile.ZipFile(fcstd, "w") as zipped:
+        zipped.writestr("Document.xml", "<Document/>")
+    module.add_gui_state(str(fcstd), _FakeDocument(objects), {"m": master})  # type: ignore[attr-defined]
+
+    with zipfile.ZipFile(fcstd) as zipped:
+        names = set(zipped.namelist())
+        gui = ET.fromstring(zipped.read("GuiDocument.xml"))
+    data = gui.find("ViewProviderData")
+    assert data is not None
+    providers = data.findall("ViewProvider")
+    assert data.get("Count") == str(len(providers)) == str(len(objects))
+    assert sorted(p.get("name") or "" for p in providers) == sorted(o.Name for o in objects)
+    assert not [p for p in providers if p.get("template")], "a prototype was left in the output"
+    for element in gui.iter():
+        for key, value in element.attrib.items():
+            assert "@" not in value, f"placeholder left in {element.tag} {key}={value!r}"
+        file = element.get("file")
+        if file:  # file="" is what FreeCAD itself saves for an empty list
+            assert file in names, f"{element.tag} names {file!r}, which is not in the file"
+    assert gui.find("Camera").get("settings") == "OrthographicCamera {}"  # type: ignore[union-attr]
+

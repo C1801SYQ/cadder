@@ -126,10 +126,10 @@ def test_a_retried_union_keeps_its_colors_and_placement() -> None:
 
 
 def test_a_boolean_opencascade_cannot_do_still_works_and_is_an_error_only_for_its_brep() -> None:
-    random.seed(5)
+    rng = random.Random(5)  # a generator of its own: the global one is the other tests'
     path = [(0.0, 0.0, 0.0)]
     for _ in range(15):
-        path.append(tuple(c + random.uniform(-6, 12) for c in path[-1]))
+        path.append(tuple(c + rng.uniform(-6, 12) for c in path[-1]))
     least = 0.98 * sum(math.pi * 16 * math.dist(a, b) for a, b in pairwise(path))
     solid = _occt.union(*chain(path))
     assert open_edges(solid.mesh()[1]) == 0
@@ -140,6 +140,17 @@ def test_a_boolean_opencascade_cannot_do_still_works_and_is_an_error_only_for_it
         assert "union" in str(error)
     else:  # a newer OpenCASCADE may manage it
         assert exact.volume > least
+
+
+def test_a_brep_that_every_attempt_gets_wrong_is_a_boolean_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With every attempt rejected, the B-rep of a union is a ``BooleanError`` (never a wrong
+    solid), and only the B-rep: the mesh of the same union is fine."""
+    union = _occt.cube([10, 10, 10]) | _occt.cube([10, 10, 10]).translate([5, 0, 0])
+    monkeypatch.setattr(_occt, "_checked", lambda *args, **kwargs: None)
+    monkeypatch.setattr(_occt, "_one_at_a_time", lambda *args, **kwargs: None)
+    assert union.volume == pytest.approx(1500)
+    with pytest.raises(BooleanError, match="union of 2 solids"):
+        union.exact()
 
 
 @pytest.mark.skipif(BACKEND != "occt", reason="teardrop_between builds with the selected backend")
