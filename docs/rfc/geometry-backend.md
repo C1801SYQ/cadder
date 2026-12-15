@@ -1,6 +1,6 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phases 1–4 done (FreeCAD B-rep deferred), phase 5 half done (occt is the default; PythonSCAD deprecated, not yet removed)** (2026-12-11). Scope decisions are below; phases in §6.
+Status: **draft, refined; phases 1–4 done, phase 5 half done (occt is the default; PythonSCAD deprecated, not yet removed)** (2026-12-15). Scope decisions are below; phases in §6.
 
 **Decisions so far** (all but the build-time budget, §8)
 
@@ -150,7 +150,7 @@ comparison. It could still be the long-term direction *after* the facade migrati
    box, and a mesh distance between the two results for each fixture part and hardware class.
 3. **STEP export** (`cadder step`), parts then assemblies (done); tests read the file back with OCP
    (valid solids, names, colours, instance count).
-4. **Consumers on the OCCT backend:** VTK renders, studio, diff, cut list, FreeCAD export (done, except FreeCAD's B-rep: §13).
+4. **Consumers on the OCCT backend:** VTK renders, studio, diff, cut list, FreeCAD export (done: §13, §16).
 5. **Switch the default** to OCCT; migrate projects (imports, any 3D hull, `fn` assumptions);
    deprecate, then remove the PythonSCAD backend.
 6. **FEM from B-rep.** In steps, each with its own tests and a before/after table of verdicts:
@@ -186,9 +186,9 @@ comparison. It could still be the long-term direction *after* the facade migrati
 
 ## 9. Phase 0 spike results (2026-12-11)
 
-Code: [`geometry-backend-spike/`](geometry-backend-spike/) (throw-away: `occt_cad.py` is a ~200-line
-facade on build123d 0.14 / OCP 8.0 on Python 3.14, macOS arm64; `bench_*.py`, `t*.py` the
-checks). Not wired into cadder; nothing else in the repo changed.
+Code: `docs/rfc/geometry-backend-spike/` in commit `d9538b2` (removed since: a throw-away
+~200-line facade on build123d 0.14 / OCP 8.0 on Python 3.14, macOS arm64, with its benchmarks and
+checks; `cadder.cad` replaced it).
 
 **Verdict: go.** No blocker found; the unknowns that worried most turned out workable.
 
@@ -311,7 +311,7 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
 - Not done: assembly joints and motion (the FreeCAD export keeps them), STEP of a sub-assembly
   by path, units other than mm, colors by face on repeated-and-repainted instances beyond one color.
 
-## 13. Phase 4: done, except the FreeCAD B-rep
+## 13. Phase 4: done
 
 - **Renders without the app.** `cadder render [NAMES] [--inspect]` on `CADDER_BACKEND=occt`
   draws the meshes with VTK (`cadder.render_vtk`, offscreen, 1600×1200, perspective, the
@@ -332,8 +332,7 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
   triangles) against 0.06 s on PythonSCAD (10 k triangles); the fixture's assemblies 0.06 s
   against 0.01 s. Within the proposed budget (§9); a real project's assemblies remain to be
   measured in phase 5.
-- **FreeCAD export: deferred** (done in §16). `cadder freecad` works on both backends as before,
-  from STL meshes.
+- **FreeCAD export** first stayed on STL meshes; it exports the B-rep now (§16).
 
 **A finding on the way: an FEM test is mesh-sensitive.** On `occt`,
 `tests/test_fem.py::test_a_part_sinks_into_an_elastic_seat_by_its_load_over_the_seat_stiffness[0.5]`
@@ -363,8 +362,9 @@ passes on both backends.
   far finer than the mesher was used to.
 - **New projects** depend on cadder alone (no `pythonscad`, no `preview.py`: the studio is the
   preview), and their ruff config bans `build123d` too.
-- **Left of phase 5:** migrate the first project (imports, `fn=`, the FEM re-baseline the owner accepts),
-  then remove the PythonSCAD backend: `cadder.cad._pythonscad`, the stubs, the CSG renders and
+- **Left of phase 5:** the first project has migrated (imports, `fn=`; its FEM re-baseline is the owner's to
+  accept); more projects follow, then remove the PythonSCAD backend: `cadder.cad._pythonscad`, the stubs,
+  the CSG renders and
   `cadder csg`, the `pythonscad` extra and the CI job. The facade's types still come from the
   PythonSCAD stubs; they move into `cadder.cad` then.
 

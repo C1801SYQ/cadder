@@ -66,7 +66,6 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 119
-extend-exclude = ["docs/rfc/geometry-backend-spike"]  # throw-away spike code, kept as a record
 target-version = "py314"
 src = ["src", "tests", "freecad-addon/CPSK"]
 # cpsk_core runs in FreeCAD's Python too (plan D1): keep it to Python 3.11 syntax
@@ -115,7 +114,7 @@ ignore_missing_imports = true
 [tool.deptry]
 known_first_party = ["cadder", "cpsk_core", "cpsk_freecad"]
 # run in FreeCAD's own Python (its modules, and lxml it ships), not in this environment
-extend_exclude = ["freecad-addon", "docs/rfc/geometry-backend-spike", "src/cadder/freecad/cadder_fcstd_build\\.py"]
+extend_exclude = ["freecad-addon", "src/cadder/freecad/cadder_fcstd_build\\.py"]
 
 [tool.deptry.per_rule_ignores]
 # gmsh: run as a subprocess (``python -c "import gmsh"``, cadder.tools.gmsh_command); pytetwild: its
