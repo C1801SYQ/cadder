@@ -6,6 +6,11 @@ can be dragged along their joints. The project derives an assembly from an assem
 defines one by hand in plain Python (`cadder.freecad.model`); cadder exports and builds it. Needs FreeCAD 1.x for the build
 (`freecadcmd`, found in `CADDER_FREECAD_BIN_DIR`); the export needs only cadder.
 
+On the `occt` backend every part in the file is an exact solid (a `Part::Feature`: its faces and
+edges can be picked, measured and used for more joints); on the deprecated PythonSCAD backend it is a
+mesh. A boolean OpenCASCADE cannot build (see `BooleanError`) fails the export, as it fails
+`cadder step`.
+
 ## From an assembly model
 
 ```python
@@ -70,14 +75,15 @@ MACHINE = FreeCadAssembly(
 ## Export and build
 
 1. **Export** (`cadder.freecad.export`): a component with a `placement` (from a model) shares the
-   STL of its `shape` (the part, in its own frame). Any other component is exported to an STL. Components that
-   are the same shape in another place or orientation share one STL: only proper rotations that
-   map the axes onto themselves are tried (a mirror image is a different shape). The shared file
-   is named after `Component.shape`, or the first component's name without a side, position or
-   number suffix (`_L`, `_top`, `_2`). Output: `freecad/<name>/stl/*.stl` and
-   `freecad/<name>/manifest.json`.
+   file of its `shape` (the part, in its own frame). Any other component is exported to a file of
+   its own. Components that are the same shape in another place or orientation share one file:
+   only proper rotations that map the axes onto themselves are tried (a mirror image is a
+   different shape). The shared file is named after `Component.shape`, or the first component's
+   name without a side, position or number suffix (`_L`, `_top`, `_2`). Output: the files
+   (`freecad/<name>/brep/*.brep`, OpenCASCADE's exact solids, on `occt`; `stl/*.stl` otherwise)
+   and `freecad/<name>/manifest.json`.
 2. **Build** (`cadder.freecad.build`, run by `freecadcmd` with the manifest path in
-   `CADDER_FREECAD_MANIFEST`; no GUI or display needed, so it runs in CI): one `App::Part` (mesh)
+   `CADDER_FREECAD_MANIFEST`; no GUI or display needed, so it runs in CI): one `App::Part` (a `Part::Feature` solid, or a mesh)
    per distinct shape (shared ones are hidden masters in a hidden "Parts" group, the assembly
    holds an `App::Link` per use), an `App::Part` per rigid body holding its components, the
    grounded body, the explicit joints, then `solve()`. It writes `GuiDocument.xml` into the file itself (visibility, colors and the
@@ -87,11 +93,11 @@ MACHINE = FreeCadAssembly(
 
 `--export-only` stops after step 1.
 
-## The manifest (version 2)
+## The manifest (version 3)
 
 ```
 {"version", "name", "label", "description", "output": "<out>/<name>.FCStd",
- "components": [{"name", "label", "body", "color", "transparency", "stl",
+ "components": [{"name", "label", "body", "color", "transparency", "brep" | "stl",
                  "center", "rotation" | "placement"}],
  "bodies": [{"name", "root", "grounded"}],
  "joints": [{"kind", "a", "b", "origin", "direction", "label", "limits"}],
@@ -105,7 +111,9 @@ its bounding box) there.
 
 ## Limitations
 
-- Parts are meshes: no faces to pick, so extra joints go on the part origins or by script.
+- A component has one color (the instance's or the part's majority color), not one per face.
+- On the PythonSCAD backend parts are meshes: no faces to pick, so extra joints go on the part
+  origins or by script.
 - Travel limits are stored on the joints, but `Assembly.solve()` from a script does not enforce
   them.
 - No coupled motion: no belt, gear or rack-and-pinion joints.

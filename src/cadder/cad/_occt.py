@@ -1236,13 +1236,17 @@ def export_step(root: StepNode, path: str) -> None:
 
 
 def export(solid: Solid, path: str) -> None:
-    """Write ``solid`` to ``path``: an ASCII STL (``.stl``) or a STEP file (``.step``, ``.stp``)."""
+    """Write ``solid`` to ``path``: an ASCII STL (``.stl``), a STEP file (``.step``, ``.stp``) or
+    OpenCASCADE's own BREP file (``.brep``: the exact solid, without colors)."""
     suffix = Path(path).suffix.lower()
+    if suffix == ".brep":
+        BRepTools.Write_s(solid.baked().shape.wrapped, str(path))
+        return
     if suffix in (".step", ".stp"):
         export_step(StepNode(Path(path).stem, solid), path)
         return
     if suffix != ".stl":
-        raise ValueError(f"the OCCT backend exports .stl and .step, not {suffix or path}")
+        raise ValueError(f"the OCCT backend exports .stl, .step and .brep, not {suffix or path}")
     # a B-rep is written as OpenCASCADE triangulates it (manifold3d, which carries the mesh of a moved
     # one, may flip diagonals)
     points, triangles, _ = _closed_mesh(solid.shape) if solid._make is None else solid.body().arrays()

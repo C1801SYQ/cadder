@@ -332,12 +332,8 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
   triangles) against 0.06 s on PythonSCAD (10 k triangles); the fixture's assemblies 0.06 s
   against 0.01 s. Within the proposed budget (§9); a real project's assemblies remain to be
   measured in phase 5.
-- **FreeCAD export: deferred.** `cadder freecad` works on both backends as before, from STL
-  meshes. Giving the FCStd real B-rep solids needs the builder (which runs in FreeCAD's own
-  Python) to create `Part::Feature`s instead of `Mesh::Feature`s and `gui_document.xml` view-provider
-  prototypes for them; that file is only checked by opening the result in the FreeCAD GUI,
-  which a test run can't do. The STEP files of `cadder step` already open in FreeCAD with valid
-  solids (§12). To do with a GUI to check against.
+- **FreeCAD export: deferred** (done in §16). `cadder freecad` works on both backends as before,
+  from STL meshes.
 
 **A finding on the way: an FEM test is mesh-sensitive.** On `occt`,
 `tests/test_fem.py::test_a_part_sinks_into_an_elastic_seat_by_its_load_over_the_seat_stiffness[0.5]`
@@ -400,3 +396,20 @@ original ids.
   export's coarse facets the mesh boolean left needles, which moved results (one part's
   utilization from 0.82 to 1.16, another from MARGINAL to INCONCLUSIVE). A `BooleanError` can
   therefore also come from `cadder fem`.
+
+## 16. FreeCAD export from B-rep solids (2026-12-15)
+
+- **What:** on `occt`, `cadder freecad` writes one BREP file per shared shape and the builder makes
+  `Part::Feature` solids (a placement for every component, found congruent ones included); on
+  PythonSCAD it still writes STL meshes. Manifest version 3. Colors are per component.
+- **Checked by FreeCAD's own GUI**, which runs without a window (`QT_QPA_PLATFORM=offscreen
+  freecad script.py`; results through a file, as its stdout is not captured): the tests open the
+  built file in it. Components land where cadder has them (box within 0.05 mm, volume exact), the
+  shapes show in their colors, joints and origins are hidden, the assembly solves.
+- **Found on the way:** FreeCAD 26.3 rejected the whole `GuiDocument.xml` ("Reading failed from
+  embedded file"), mesh files included: its origin and datum view providers have more properties
+  than the one-property stub the prototypes had. All origins and joints showed, and no component
+  had its color. The prototypes for them now come from a file 26.3 saved; those for shapes too.
+  Only 26.3 was tried.
+- **First project:** its 275-component assembly (38 shared shapes, 65 files, 1.7 MB) builds in 48 s
+  and opens in the GUI in 1.6 s.

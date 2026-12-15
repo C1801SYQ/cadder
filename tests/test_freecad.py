@@ -1,10 +1,12 @@
 """FreeCAD assemblies: export (shared shapes, manifest) and, with FreeCAD, the build."""
 
 import json
+import operator
 import os
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
+from functools import reduce
 from pathlib import Path
 
 import pytest
@@ -12,10 +14,11 @@ from demo.project import SLIDE
 from demo.slide import RAIL, SLED, SLED_ASSEMBLY
 
 from cadder.assembly import Assembly, AssemblyBuilder, Slider
-from cadder.cad import cube
+from cadder.cad import BACKEND, cube
 from cadder.freecad import Body, Component, FreeCadAssembly, Joint
 from cadder.freecad.export import BUILD_SCRIPT, build_assembly, export_assembly, shared_name
 from cadder.freecad.from_model import from_assembly
+from cadder.testing import bounding_box
 from cadder.tools import find_tool
 
 
@@ -38,7 +41,7 @@ def test_no_module_in_freecads_python_shadows_the_build_script(tmp_path: Path) -
 
 
 def test_congruent_components_share_one_stl(tmp_path: Path) -> None:
-    manifest = json.loads(export_assembly(SLIDE, tmp_path, log=lambda _: None).read_text())
+    manifest = json.loads(export_assembly(SLIDE, tmp_path, log=lambda _: None, brep=False).read_text())
     entries = {c["name"]: c for c in manifest["components"]}
     assert entries["block_0"]["stl"] == entries["block_1"]["stl"] == "block"
     assert entries["block_1"]["center"][0] - entries["block_0"]["center"][0] == pytest.approx(20)
@@ -48,6 +51,18 @@ def test_congruent_components_share_one_stl(tmp_path: Path) -> None:
     ]
     assert manifest["joints"][0]["limits"] == [-5, 5]
     assert manifest["output"] == str(tmp_path / "Slide.FCStd")
+
+
+@pytest.mark.skipif(BACKEND != "occt", reason="B-rep shapes need the occt backend")
+def test_congruent_components_share_one_brep(tmp_path: Path) -> None:
+    manifest = json.loads(export_assembly(SLIDE, tmp_path, log=lambda _: None).read_text())
+    entries = {c["name"]: c for c in manifest["components"]}
+    assert entries["block_0"]["brep"] == entries["block_1"]["brep"] == "block"
+    assert "stl" not in entries["block_0"]
+    assert entries["block_1"]["placement"][3] - entries["block_0"]["placement"][3] == pytest.approx(20)
+    assert sorted(p.name for p in (tmp_path / "Slide" / "brep").iterdir()) == ["block.brep", "plate.brep"]
+    assert not (tmp_path / "Slide" / "stl").exists() or not list((tmp_path / "Slide" / "stl").iterdir())
+    assert manifest["version"] == 3
 
 
 def test_shared_name_prefers_the_components_shape() -> None:
@@ -220,10 +235,12 @@ def test_from_assembly_finds_bodies_and_joints() -> None:
 
 def test_placed_components_export_one_stl_per_shape(tmp_path: Path) -> None:
     manifest = json.loads(
-        export_assembly(from_assembly(_two_sleds(), name="Sleds"), tmp_path, log=lambda _: None).read_text()
+        export_assembly(
+            from_assembly(_two_sleds(), name="Sleds"), tmp_path, log=lambda _: None, brep=False
+        ).read_text()
     )
     entries = {c["label"]: c for c in manifest["components"]}
-    assert manifest["version"] == 2
+    assert manifest["version"] == 3
     assert entries["set"]["stl"] == entries["moving/sled"]["stl"] == "sled"
     assert entries["set"]["placement"][3] == pytest.approx(60)  # x of the translation
     assert "center" not in entries["set"]
@@ -238,3 +255,120 @@ def test_assembly_from_a_model_builds_and_solves(tmp_path: Path) -> None:
     assert build_assembly(manifest, log=lines.append).is_file()
     assert lines[0].startswith("solve() -> 0; 8 components"), lines
     assert lines[0].endswith("in 2 bodies, 2 joints"), lines
+
+
+#: What FreeCAD says about every component of a built assembly: its shape in the world frame
+_PLACED_SCRIPT = """
+import json, os, FreeCAD as App
+doc = App.openDocument(os.environ["FCSTD"])
+found = {}
+
+def visit(group, placement):
+    for item in group:
+        if item.TypeId not in ("App::Part", "App::Link"):
+            continue
+        source = item.LinkedObject if item.TypeId == "App::Link" else item
+        shapes = [o for o in source.Group if o.TypeId == "Part::Feature"]
+        if not shapes:  # a rigid body: its components
+            visit(item.Group, placement * item.Placement)
+            continue
+        shape = shapes[0].Shape.copy()
+        shape.transformShape((placement * item.Placement).toMatrix())
+        box = shape.BoundBox
+        found[item.Name] = {
+            "box": [box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax],
+            "volume": shape.Volume,
+            "solids": len(shape.Solids),
+        }
+
+visit(doc.getObject("Assembly").Group, App.Placement())
+with open(os.environ["OUT"], "w") as handle:
+    json.dump(found, handle)
+"""
+
+
+def _placed_shapes(fcstd: Path) -> dict[str, dict[str, object]]:
+    script, out = fcstd.with_name("placed.py"), fcstd.with_name("placed.json")
+    script.write_text(_PLACED_SCRIPT)
+    env = {**os.environ, "FCSTD": str(fcstd), "OUT": str(out)}
+    subprocess.run([str(find_tool("freecadcmd")), str(script)], env=env, capture_output=True, check=True)
+    return json.loads(out.read_text())
+
+
+@pytest.mark.skipif(not _has_freecad() or BACKEND != "occt", reason="FreeCAD or the occt backend missing")
+@pytest.mark.parametrize("assembly", ["slide", "sleds"])
+def test_every_component_is_the_exact_solid_where_cadder_has_it(assembly: str, tmp_path: Path) -> None:
+    """The B-rep file, its placement and the shared masters together put each component's exact
+    solid in the place the model gives it (checked by FreeCAD itself)."""
+    source = SLIDE if assembly == "slide" else from_assembly(_two_sleds(), name="Sleds")
+    out = build_assembly(export_assembly(source, tmp_path, log=lambda _: None), log=lambda _: None)
+    built = _placed_shapes(out)
+    components = source.resolve()[0]
+    assert set(built) == {c.name for c in components}
+    for c in components:
+        solid = c.solid if not isinstance(c.solid, list | tuple) else reduce(operator.or_, c.solid)
+        if c.placement is not None:
+            solid = solid.align(c.placement)
+        exact = solid.exact()
+        low, high = bounding_box(solid)
+        assert built[c.name]["box"] == pytest.approx([*low, *high], abs=0.05), c.name
+        assert built[c.name]["volume"] == pytest.approx(exact.volume, rel=1e-6), c.name
+        assert built[c.name]["solids"] == 1
+
+
+_GUI_SCRIPT = """
+import json, os, FreeCAD as App, FreeCADGui as Gui
+doc = App.openDocument(os.environ["FCSTD"])
+status = doc.getObject("Assembly").solve()
+found = {"solve": status, "shapes": {}, "joints_shown": [], "origins_shown": []}
+for obj in doc.Objects:
+    if obj.TypeId in ("Part::Feature", "Mesh::Feature"):
+        view = obj.ViewObject
+        found["shapes"][obj.Name] = {
+            "type": obj.TypeId,
+            "visible": bool(view.Visibility),
+            "color": list(view.ShapeAppearance[0].DiffuseColor),
+        }
+    elif obj.TypeId == "App::FeaturePython" and obj.ViewObject.Visibility:
+        found["joints_shown"].append(obj.Name)
+    elif obj.isDerivedFrom("App::LocalCoordinateSystem") or obj.isDerivedFrom("App::DatumElement"):
+        if obj.ViewObject.Visibility:
+            found["origins_shown"].append(obj.Name)
+with open(os.environ["OUT"], "w") as handle:
+    json.dump(found, handle)
+os._exit(0)
+"""
+
+#: A name of its own: FreeCAD imports the script by it, so a module of FreeCAD's by that name would run instead
+_GUI_SCRIPT_NAME = "cadder_gui_check.py"
+
+
+@pytest.mark.skipif(not _has_freecad(), reason="FreeCAD not installed")
+@pytest.mark.parametrize("brep", [True, False], ids=["B-rep solids", "meshes"])
+def test_the_gui_opens_the_shapes_visible_and_colored(brep: bool, tmp_path: Path) -> None:
+    """FreeCAD's GUI (without a window) accepts the file's ``GuiDocument.xml`` and opens it as built:
+    the shapes show in their components' colors, the joints and origins are hidden, the assembly
+    solves. Without a readable ``GuiDocument.xml`` the colors and visibility are lost."""
+    if brep and BACKEND != "occt":
+        pytest.skip("B-rep shapes need the occt backend")
+    try:
+        gui = find_tool("freecad")
+    except RuntimeError:
+        pytest.skip("FreeCAD's GUI binary is not installed")
+    source = from_assembly(_two_sleds(), name="Sleds")
+    out = build_assembly(export_assembly(source, tmp_path, log=lambda _: None, brep=brep), log=lambda _: None)
+    script, result = tmp_path / _GUI_SCRIPT_NAME, tmp_path / "gui.json"
+    script.write_text(_GUI_SCRIPT)
+    env = {**os.environ, "FCSTD": str(out), "OUT": str(result), "QT_QPA_PLATFORM": "offscreen"}
+    run = subprocess.run([str(gui), str(script)], env=env, capture_output=True, text=True, timeout=300, check=False)
+    if not result.is_file():
+        pytest.skip("FreeCAD's GUI does not start here (no display and no offscreen platform)")
+    assert "Reading failed from embedded file" not in run.stdout + run.stderr
+    found = json.loads(result.read_text())
+    assert found["solve"] == 0
+    assert found["joints_shown"] == [] and found["origins_shown"] == []
+    kinds = {s["type"] for s in found["shapes"].values()}
+    assert kinds == {"Part::Feature" if brep else "Mesh::Feature"}
+    assert all(s["visible"] for s in found["shapes"].values())
+    orange = {tuple(round(c, 2) for c in s["color"][:3]) for s in found["shapes"].values()}
+    assert (1.0, 0.65, 0.0) in orange and len(orange) > 2, orange  # the model's own colors
