@@ -3,7 +3,9 @@ meshes the backend works with and in the B-rep it builds for STEP."""
 
 import inspect
 import math
+import os
 import random
+import subprocess
 import sys
 from itertools import pairwise
 from types import SimpleNamespace
@@ -207,6 +209,30 @@ def test_faces_that_rounding_leaves_apart_still_meet() -> None:
     far_again = far.translate([0, 1e-14, 0])
     assert shell_count(near | far) == 1
     assert shell_count(near | far_again) == 1
+
+
+@pytest.mark.parametrize("width", [10 / 3, 1 / 3, 100 / 3, 10 / 7])
+def test_touching_solids_are_one_shell_whichever_grid_their_faces_are_on(width: float) -> None:
+    """A face native in one operand and moved in the other is the same face: a width that is not
+    a decimal fraction must not leave the two a hair apart (two shells on the mesh, one in the B-rep)."""
+    joined = _occt.cube([width, 10, 10]) | _occt.cube([10, 10, 10]).translate([width, 0, 0])
+    assert shell_count(joined) == 1
+    assert shell_count(joined.exact()) == 1
+
+
+def test_a_hull_stays_true_at_the_fem_tessellation() -> None:
+    """``CADDER_MESH_TOL`` and ``CADDER_MESH_ANGLE`` (the FEM export's coarse facets) must not
+    swell a hull: the mesher is fed its B-rep."""
+    code = (
+        "import math; from cadder.cad import _occt\n"
+        "ball = _occt.sphere(d=10)\n"
+        "print(_occt.hull(ball, ball.translate([20, 0, 0])).exact().volume)\n"
+        "print(math.pi * 25 * 20 + 4 / 3 * math.pi * 125)"
+    )
+    env = {**os.environ, "CADDER_BACKEND": "occt", "CADDER_MESH_TOL": "0.1", "CADDER_MESH_ANGLE": "0.314"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    volume, true = map(float, out.stdout.split())
+    assert true < volume < true * 1.01
 
 
 @pytest.mark.skipif(BACKEND != "occt", reason="export_part_stl writes with the selected backend")

@@ -357,9 +357,12 @@ passes on both backends.
 - **`fn=` removed from cadder's code** (75 uses in hardware, helpers and the project template).
   Only polygons (`fn=6` nuts) keep it. On the PythonSCAD backend a shape without `fn` gets 64
   facets (`CADDER_FN`), so it stays as smooth; `FN` / `FN_HOLE` remain, deprecated, for projects.
-- **FEM meshes.** The FEM export now asks the OCCT tessellation for about 20 facets per circle
-  (`CADDER_MESH_ANGLE`, `CADDER_MESH_TOL`), as `CADDER_FN=20` did: without this the STLs would be
-  far finer than the mesher was used to.
+- **FEM meshes.** The FEM export now asks the OCCT tessellation for a coarse tessellation
+  (`CADDER_MESH_ANGLE`, `CADDER_MESH_TOL`), in the spirit of `CADDER_FN=20`: without this the STLs
+  would be far finer than the mesher was used to. OpenCASCADE's tolerance makes the facets finer on
+  large circles, so measured, a circle has 41 to 100 rim vertices (radius 2 to 100 mm), not 20. A 3D
+  hull does not use these settings: its points come from a fixed fine tessellation
+  (`HULL_TOLERANCE`, `HULL_ANGLE`), else the hull of two spheres was 8 % too large in the B-rep.
 - **New projects** depend on cadder alone (no `pythonscad`, no `preview.py`: the studio is the
   preview), and their ruff config bans `build123d` too.
 - **Left of phase 5:** the first project has migrated (imports, `fn=`; its FEM re-baseline is the owner's to

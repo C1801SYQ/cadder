@@ -56,15 +56,19 @@ from OCP.TopoDS import TopoDS
 
 from cadder.cad import _mesh
 from cadder.cad._errors import BooleanError
-from cadder.cad._mesh import MESH_TOLERANCE
+from cadder.cad._mesh import MESH_TOLERANCE, SNAP_DECIMALS
 from cadder.cad._step import StepNode
 
 #: Angular tolerance (radians) of the same: about the angle between neighboring facets of a circle
 MESH_ANGLE = float(os.environ.get("CADDER_MESH_ANGLE", "0.2"))
 #: Tolerance (mm) of the 2D outlines :meth:`Solid.mesh` returns for a sketch
 OUTLINE_TOLERANCE = 0.0005
-#: How far (mm) a 3D hull pushes its points off curved surfaces, so that its flat facets enclose them
-HULL_MARGIN = 2 * MESH_TOLERANCE
+#: Tolerance (mm) and angle (radians) of the tessellation a 3D hull takes its points from, and how far (mm)
+#: it pushes them off curved surfaces so that its flat facets enclose them. Fixed: ``CADDER_MESH_TOL`` and
+#: ``CADDER_MESH_ANGLE`` coarsen the facets of the FEM export, which must not swell the hull it is made from.
+HULL_TOLERANCE = 0.01
+HULL_ANGLE = 0.2
+HULL_MARGIN = 2 * HULL_TOLERANCE
 #: Fuzzy values (mm) a boolean is tried with: exact first, then joining nearly coincident geometry
 FUZZY_VALUES = (0.0, 1e-5)
 #: The most tools a boolean that goes wrong is tried with one at a time (each step costs as much as the whole)
@@ -947,7 +951,7 @@ def _hull_points(shape: Shape) -> NDArray[np.float64]:
     what it wraps would leave slivers that cannot be meshed. A push stays in the planes of the flat
     faces at the point, so those keep their place.
     """
-    _closed_mesh(shape)
+    _closed_mesh(shape, HULL_TOLERANCE, HULL_ANGLE)
     on_planes: dict[tuple[float, ...], list[NDArray[np.float64]]] = {}
     on_curves: dict[tuple[float, ...], list[NDArray[np.float64]]] = {}
     position: dict[tuple[float, ...], NDArray[np.float64]] = {}
@@ -1266,13 +1270,15 @@ def export(solid: Solid, path: str) -> None:
 # --- tessellation -------------------------------------------------------------------------------
 
 
-def _closed_mesh(shape: Shape) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
+def _closed_mesh(
+    shape: Shape, tolerance: float = MESH_TOLERANCE, angle: float = MESH_ANGLE
+) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
     """:func:`_triangulate` of a 3D solid, meshed again more finely if it has holes; a
     ``RuntimeError`` if it still does."""
     for finer in (1.0, 0.5, 0.1):
         if finer < 1.0:
             BRepTools.Clean_s(shape.wrapped)
-        mesh = _triangulate(shape, MESH_TOLERANCE * finer)
+        mesh = _triangulate(shape, tolerance * finer, angle)
         if _is_closed(mesh[1]):
             return mesh
     raise RuntimeError("the surface of this solid cannot be meshed without holes (it has degenerate faces)")
@@ -1287,13 +1293,13 @@ def _is_closed(triangles: NDArray[np.int64]) -> bool:
 
 
 def _triangulate(
-    shape: Shape, tolerance: float = MESH_TOLERANCE
+    shape: Shape, tolerance: float = MESH_TOLERANCE, angle: float = MESH_ANGLE
 ) -> tuple[NDArray[np.float64], NDArray[np.int64], list[int]]:
     """Welded vertices, triangles (outward-facing) and the index of the face each came from.
 
     Where OpenCASCADE's mesher leaves holes in a flat face (seen on a large face with many
     outlines), the face is triangulated again from its own boundary points."""
-    BRepMesh_IncrementalMesh(shape.wrapped, tolerance, False, MESH_ANGLE, True)
+    BRepMesh_IncrementalMesh(shape.wrapped, tolerance, False, angle, True)
     corners: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
     owners: list[int] = []
@@ -1318,7 +1324,10 @@ def _triangulate(
             owners.append(number)
     if not corners:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), []
-    welded, inverse = np.unique(np.round(np.asarray(corners), 7), axis=0, return_inverse=True)
+    # Corners within 1e-7 mm are one vertex, but it keeps its own coordinates (snapped to the grid moved
+    # bodies are on): rounding them to 1e-7 would put a face a hair from the same face of a moved body.
+    _, first, inverse = np.unique(np.round(np.asarray(corners), 7), axis=0, return_index=True, return_inverse=True)
+    welded = np.round(np.asarray(corners)[first], SNAP_DECIMALS)
     result = _welded(inverse.reshape(-1), triangles, owners)
     if _is_closed(result[0]):
         return welded, result[0], result[1]
