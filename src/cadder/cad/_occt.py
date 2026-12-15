@@ -1217,7 +1217,9 @@ def export(solid: Solid, path: str) -> None:
         return
     if suffix != ".stl":
         raise ValueError(f"the OCCT backend exports .stl and .step, not {suffix or path}")
-    points, triangles, _ = solid.body().arrays()
+    # a B-rep is written as OpenCASCADE triangulates it (manifold3d, which carries the mesh of a moved
+    # one, may flip diagonals)
+    points, triangles, _ = _closed_mesh(solid.shape) if solid._make is None else solid.body().arrays()
     corners = points[triangles]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     lengths = np.linalg.norm(normals, axis=1)

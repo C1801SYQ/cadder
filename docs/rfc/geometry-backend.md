@@ -396,4 +396,7 @@ original ids.
   slivers between the facets of surfaces that coincide in the exact solids (a pin in its bore).
 - Moved meshes are snapped to 1e-9 mm, or faces that rounding leaves apart would not unite.
 - `volume` of a boolean is its mesh's; `solid.exact()` gives the B-rep.
-- STL (and so FEM) comes from the mesh boolean, not from OpenCASCADE's mesh of the B-rep.
+- Print STL comes from the mesh boolean. The FEM STL comes from the B-rep, as before: at the FEM
+  export's coarse facets the mesh boolean left needles, which moved results (one part's
+  utilization from 0.82 to 1.16, another from MARGINAL to INCONCLUSIVE). A `BooleanError` can
+  therefore also come from `cadder fem`.
