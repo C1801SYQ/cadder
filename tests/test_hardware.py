@@ -46,7 +46,7 @@ from cadder.hardware import (
     steps_per_mm,
 )
 from cadder.part import CutPiece, PartKind
-from cadder.testing import bounding_box, handle_problems, volume
+from cadder.testing import bounding_box, handle_problems, shell_count, volume
 
 PARTS: dict[str, Hardware] = {
     "endstop_board": EndstopBoard(),
@@ -297,3 +297,14 @@ def test_name_description_and_handles_follow_the_spec():
     with pytest.raises(TypeError, match="init=False"):
         dataclasses.replace(screw, name="other")
     assert hash(screw) == hash(SocketHeadScrew(5, 42))
+
+
+@pytest.mark.parametrize("name", PARTS)
+def test_every_hardware_solid_is_one_piece(name):
+    assert shell_count(PARTS[name].solid()) == 1
+
+
+@pytest.mark.parametrize("spec", [(8, 25, 24, 18, 5000), (12, 30, 50, 30, 9000), (10, 40, 40, 22, 1000)])
+def test_a_leveling_foot_is_one_piece_whatever_its_size(spec):
+    # the ball's polar facet lies below its nominal top by more than 0.01 mm when the ball is large
+    assert shell_count(LevelingFoot(*spec).solid()) == 1
