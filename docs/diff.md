@@ -29,6 +29,10 @@ files and any FEM verdict notes.
 | `--no-html` | text only, skip the report |
 | `--out DIR` | work folder (default `build/diff/`, git-ignored) |
 
+If a revision cannot be built (it needs a module that is not installed, its project does not import),
+the command says so (`the base revision REV could not be built: <reason>`) and exits 1, rather than
+reporting every part as added or removed. `cadder fem --changed-since REV` does the same.
+
 ## The HTML report
 
 Written to `build/diff/reports/<a>..<b>/index.html`: one self-contained file with the meshes

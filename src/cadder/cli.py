@@ -232,10 +232,14 @@ def diff(
     from cadder.diff.assembly import format_assemblies
     from cadder.diff.compare import format_report, to_json
     from cadder.diff.report import write_report
-    from cadder.diff.run import run_diff
+    from cadder.diff.run import DiffError, run_diff
     from cadder.diff.source import format_source
 
-    result = run_diff(project, rev_a, rev_b, out)
+    try:
+        result = run_diff(project, rev_a, rev_b, out)
+    except DiffError as error:
+        typer.secho(f"cadder diff: {error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
     before, after, changes, assemblies, info = (
         result.before,
         result.after,
@@ -437,7 +441,14 @@ def _fem_command(
     if not batch and not names:
         raise typer.BadParameter("name the checks to run, or use --stale or --changed-since REV")
     if batch:
-        if not run_fem_batch(project, stale, changed_since, out, record=not no_record):
+        from cadder.diff.run import DiffError
+
+        try:
+            passed = run_fem_batch(project, stale, changed_since, out, record=not no_record)
+        except DiffError as error:  # --changed-since REV: REV could not be built
+            typer.secho(f"cadder fem: {error}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from error
+        if not passed:
             raise typer.Exit(1)
         return
     if quick and (viz or refine is not Refine.AUTO or bypass_quick_run or no_record):
