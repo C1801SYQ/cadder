@@ -75,10 +75,19 @@ _SIZES = (
         washer_outer_dia=10.0,
         washer_thickness=1.0,
     ),
+    MetricSize(
+        10,
+        head_dia=16.0,
+        head_height=10.0,
+        nut_across_flats=16.0,
+        nut_height=8.4,
+        washer_outer_dia=20.0,
+        washer_thickness=2.0,
+    ),
 )
 METRIC: dict[float, MetricSize] = {size.size: size for size in _SIZES}
 
-M2_5, M3, M4, M5 = _SIZES
+M2_5, M3, M4, M5, M10 = _SIZES
 
 
 def metric(size: float) -> MetricSize:
