@@ -270,8 +270,11 @@ since git revision REV (and the bonded checks with such a member); with both, th
 stop the others; a long one can be rerun alone) and records its verdict safely, because it locks
 `fem/verdicts.toml` while it updates its own entry. The command prints one summary line per check at
 the end (the solver output of each is in a temporary folder it names, and in each `run.log`), exits 1
-unless all pass or are marginal, and takes no names, `--out` or `--no-record`; assembly checks whose
-members were all checked are judged afterwards. Leave a core or two per run: CalculiX solves the load
+unless all pass or are marginal, and takes no names; assembly checks whose
+members were all checked are judged afterwards. `--no-record` and `--out DIR` go to every run as
+for one part: no verdict is recorded, and each check's results go to `DIR/NAME/` (one folder per
+check); which checks are stale is still judged on the official results, so a stale re-run without
+recording is `cadder fem --stale --no-record`. Leave a core or two per run: CalculiX solves the load
 cases of one part in parallel too. To run named parts in parallel, start one `cadder fem NAME` each
 (for example with `xargs -P`); the pool keeps them within the budget too.
 

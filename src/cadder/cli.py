@@ -14,7 +14,7 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder fem-status            # FEM state of every part, stale verdicts flagged
     cadder fem-summary [NAMES]   # one line per check from its recorded result (--stale, --json)
     cadder fem NAME...           # FEM check of parts → fem/results/, fem/verdicts.toml (--quick: no verdict)
-    cadder fem --stale           # check every stale or missing part at once, memory-pooled (--changed-since REV)
+    cadder fem --stale           # check every stale or missing part at once, memory-pooled (--changed-since REV; --out, --no-record)
     cadder fem-setup             # install CalculiX for the FEM checks, show the tools in use (needs no project)
     cadder diff [A [B]]          # parts changed between git revisions
     cadder plates ASSEMBLY       # an assembly's printed parts laid out on print beds → plates/
@@ -145,13 +145,19 @@ def run_fem(
     return all(s in ("PASS", "MARGINAL") for s in statuses)
 
 
-def run_fem_batch(project: Project, stale: bool, changed_since: str | None) -> bool:
+def run_fem_batch(
+    project: Project, stale: bool, changed_since: str | None, out: Path | None = None, record: bool = True
+) -> bool:
     """Run the checks that are stale (and/or changed since a revision), one process each, all at once;
-    print their summaries. True if every one passes (or is marginal)."""
+    print their summaries. True if every one passes (or is marginal). Each check's result goes to
+    its own folder ``out/NAME`` (default: the project's FEM results folder); with ``record`` false
+    the verdicts file is left alone. Which checks are stale is always judged on the official results."""
     from cadder.fem import batch
     from cadder.fem.report import summaries
     from cadder.fem.summary import line
 
+    official = project.path("fem")
+    folder = out or official
     wanted: list[str] = []
     if stale:
         wanted += batch.stale_names(project)
@@ -169,10 +175,11 @@ def run_fem_batch(project: Project, stale: bool, changed_since: str | None) -> b
     if assemblies:  # judged from their members' fresh results
         from cadder.fem.runner import RunOptions
 
-        options = RunOptions(None, "auto", True, "", False, project.spec, None)
-        ok = run_fem(project, assemblies, project.path("fem"), options, record=True) and ok
+        reference = official if folder.resolve() != official.resolve() else None
+        options = RunOptions(None, "auto", True, "", False, project.spec, reference)
+        ok = run_fem(project, assemblies, folder, options, record=record) and ok
     rows = summaries(
-        wanted, project.material_parts(), project.bonded_checks(), project.path("fem"), project.spec, False, True
+        wanted, project.material_parts(), project.bonded_checks(), folder, project.spec, False, folder == official
     )
     typer.echo("\n".join(line(row) for row in rows))
     stopped = {row["name"] for row in rows if row.get("no_result") or row["stale"]}
@@ -360,7 +367,8 @@ def _fem_command(
         typer.Option(
             "--stale",
             help="Check every part and bonded check with no result or an out-of-date one: one process each, "
-            "all at once, held back by the memory pool. Ends with their summaries.",
+            "all at once, held back by the memory pool. Ends with their summaries. With --out DIR, each "
+            "check's result goes to DIR/NAME (as for one part); with --no-record, no verdict is recorded.",
         ),
     ] = False,
     changed_since: Annotated[
@@ -424,14 +432,12 @@ def _fem_command(
 
     names = names or []
     batch = stale or changed_since is not None
-    if batch and (names or out is not None or no_record):
-        raise typer.BadParameter(
-            "--stale and --changed-since choose the checks themselves: no names, --out or --no-record"
-        )
+    if batch and names:
+        raise typer.BadParameter("--stale and --changed-since choose the checks themselves: no names")
     if not batch and not names:
         raise typer.BadParameter("name the checks to run, or use --stale or --changed-since REV")
     if batch:
-        if not run_fem_batch(project, stale, changed_since):
+        if not run_fem_batch(project, stale, changed_since, out, record=not no_record):
             raise typer.Exit(1)
         return
     if quick and (viz or refine is not Refine.AUTO or bypass_quick_run or no_record):
