@@ -18,6 +18,7 @@ frame (:attr:`MaterialPart.frame`): its output frame (the STL) or the installed 
 frame, where it sits in assemblies and loads are easiest to state).
 """
 
+import contextlib
 import dataclasses
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -37,6 +38,10 @@ from cadder.types import Axes, Frame, Matrix, Vec3
 
 if TYPE_CHECKING:
     from cadder.cad import Solid
+
+#: The solid of every part built so far: equal parts (the screws of one size, however many instances
+#: an assembly has) are one solid, built and meshed once
+_SOLIDS: dict[Component, Solid] = {}
 
 #: Safety factor on strength when a part doesn't state one: deliberately large while the
 #: material values are assumed.
@@ -502,7 +507,14 @@ class Part(Component):
         return new solids, but setting attributes on it would change every later call's."""
         cached: Solid | None = self.__dict__.get("_solid")
         if cached is None:
-            cached = self.build()
+            try:
+                cached = _SOLIDS.get(self)
+            except TypeError:  # a field that cannot be hashed: only this instance keeps its solid
+                cached = None
+            if cached is None:
+                cached = self.build()
+                with contextlib.suppress(TypeError):
+                    _SOLIDS[self] = cached
             object.__setattr__(self, "_solid", cached)
         return cached
 

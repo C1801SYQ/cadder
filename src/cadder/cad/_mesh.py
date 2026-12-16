@@ -89,13 +89,55 @@ def from_triangles(points: NDArray[np.float64], triangles: NDArray[np.int64], co
 def boolean(kind: Any, bodies: Sequence[Body], tolerance: float) -> Body:
     """The union or intersection of the bodies, or the first one minus the others, without the
     skins thinner than ``tolerance`` that facets leave where curved surfaces meet."""
-    result = manifold3d.Manifold.batch_boolean([body.solid for body in bodies], kind)
-    if result.status() != manifold3d.Error.NoError:
-        raise BooleanError(f"the boolean of {len(bodies)} solids failed ({result.status().name})")
     colors: dict[int, RGBA] = {}
     for body in bodies:
         colors.update(body.colors)
-    return Body(without_skins(result, tolerance), colors)
+    if kind == UNION and len(bodies) > 2:
+        # Skins only form where operands meet, and finding the pieces of a big result is the slow part
+        # (seconds for an assembly): the operands that touch no other are not part of the cleaning.
+        groups = _touching_groups(bodies, tolerance)
+        if len(groups) > 1:
+            return Body(
+                manifold3d.Manifold.compose([_united([bodies[i] for i in group], tolerance) for group in groups]),
+                colors,
+            )
+    return Body(_united(bodies, tolerance, kind), colors)
+
+
+def _united(bodies: Sequence[Body], tolerance: float, kind: Any = UNION) -> Any:
+    """The boolean of the bodies without skins, as a manifold."""
+    if len(bodies) == 1:
+        return bodies[0].solid
+    result = manifold3d.Manifold.batch_boolean([body.solid for body in bodies], kind)
+    if result.status() != manifold3d.Error.NoError:
+        raise BooleanError(f"the boolean of {len(bodies)} solids failed ({result.status().name})")
+    return without_skins(result, tolerance)
+
+
+def _touching_groups(bodies: Sequence[Body], margin: float) -> list[list[int]]:
+    """The bodies' indices in groups: bodies whose bounding boxes (grown by ``margin``) meet, directly
+    or through others, are one group."""
+    boxes = np.array([body.solid.bounding_box() for body in bodies], dtype=np.float64)
+    low, high = boxes[:, :3] - margin, boxes[:, 3:] + margin
+    parent = list(range(len(bodies)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    order = np.argsort(low[:, 0])  # sweep along x: only the boxes that start before this one ends can meet it
+    starts = low[order, 0]
+    for rank, i in enumerate(order):
+        stop = int(np.searchsorted(starts, high[i, 0], side="right"))
+        later = order[rank + 1 : stop]
+        for j in later[np.all((low[later] <= high[i]) & (low[i] <= high[later]), axis=1)].tolist():
+            parent[root(int(i))] = root(j)
+    groups: dict[int, list[int]] = {}
+    for i in range(len(bodies)):
+        groups.setdefault(root(i), []).append(i)
+    return list(groups.values())
 
 
 def without_skins(solid: Any, tolerance: float) -> Any:

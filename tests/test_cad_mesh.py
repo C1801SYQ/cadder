@@ -117,3 +117,23 @@ def test_a_leaf_that_cannot_be_meshed_without_holes_is_a_runtime_error(monkeypat
         _occt._closed_mesh(solid.shape)
     assert not isinstance(raised.value, BooleanError)
     assert math.isclose(solid.volume, 8)
+
+
+def test_a_union_cleans_only_the_operands_that_meet_and_keeps_the_others_as_they_are() -> None:
+    near = [box(2), box(2, at=1.5, colors=(RED,) * 12)]  # overlap
+    far = [box(1, at=10), box(1, at=20, colors=(BLUE,) * 12)]
+    bodies = [*near, *far]
+    cleaned = _mesh.boolean(_mesh.UNION, bodies, _mesh.MESH_TOLERANCE)
+    assert _mesh._touching_groups(bodies, _mesh.MESH_TOLERANCE) == [[0, 1], [2], [3]]
+    assert cleaned.volume == pytest.approx(3.5 * 2 * 2 + 1 + 1)
+    assert (
+        cleaned.solid.num_vert()
+        == manifold3d.Manifold.batch_boolean([b.solid for b in bodies], _mesh.UNION).num_vert()
+    )
+    assert set(cleaned.colors.values()) == {RED, BLUE}
+
+
+def test_a_union_of_overlapping_operands_beside_a_far_one_has_the_volume_of_the_whole() -> None:
+    sliver = box(1, at=0.5)  # overlaps the first cube
+    bodies = [box(1), sliver, box(1, at=30)]
+    assert _mesh.boolean(_mesh.UNION, bodies, _mesh.MESH_TOLERANCE).volume == pytest.approx(1.5 + 1)
