@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from build123d import Shape
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import Sequence_TDF_Label
 from OCP.gp import gp_Trsf
@@ -31,6 +30,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.XCAFApp import XCAFApp_Application
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
+from cadder.cad._b3d import b3d
 from cadder.cad._occt import RGBA, Solid, _key, parse_color
 from cadder.cad._step import StepNode
 from cadder.types import Matrix
@@ -81,7 +81,7 @@ def write_step(root: StepNode, path: str | Path) -> None:
         assert node.solid is not None
         solid = node.solid
         if node.color:  # colors belong to the shape: a repainted instance needs a copy of its own
-            copy = Shape.cast(BRepBuilderAPI_Copy(solid.shape.wrapped, True).Shape())
+            copy = b3d.Shape.cast(BRepBuilderAPI_Copy(solid.shape.wrapped, True).Shape())
             solid = Solid(copy).color(node.color)
         key = (node.key if node.key is not None else id(node.solid), node.color)
         if key not in parts:
@@ -178,7 +178,7 @@ def read_step(path: str | Path) -> StepPart:
             shapes.GetComponents_s(target, components)
             node.children = [read(components.Value(k), True) for k in range(1, components.Length() + 1)]
         else:
-            shape = Shape.cast(shapes.GetShape_s(target))
+            shape = b3d.Shape.cast(shapes.GetShape_s(target))
             node.solids = len(shape.solids())
             node.volume = float(shape.volume)
             for face in shape.faces():

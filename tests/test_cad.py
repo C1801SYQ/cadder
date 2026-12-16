@@ -80,7 +80,7 @@ def test_a_solid_has_the_size_and_position_of_its_bounding_box() -> None:
 
 def test_importing_the_occt_backend_emits_no_lib3mf_deprecation_warning() -> None:
     """build123d's import of lib3mf warns about ctypes' ``_pack_`` on Python 3.14, which hides
-    real warnings; the import silences exactly that."""
+    real warnings; its import silences exactly that (it happens at the first solid)."""
     import subprocess
     import sys
 
@@ -90,6 +90,7 @@ def test_importing_the_occt_backend_emits_no_lib3mf_deprecation_warning() -> Non
         "with warnings.catch_warnings(record=True) as caught:\n"
         "    warnings.simplefilter('always')\n"
         "    import cadder.cad\n"
+        "    cadder.cad.cube(1)  # build123d is imported by the first solid\n"
         "print('\\n'.join(f'{w.category.__name__} {w.filename}: {w.message}' for w in caught))\n"
     )
     result = subprocess.run(

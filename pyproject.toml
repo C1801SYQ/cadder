@@ -85,6 +85,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/cadder/cad/_pythonscad.py" = ["TID251"]  # the backend itself
+"src/cadder/cad/_b3d.py" = ["TID251"]  # the lazy import of it
 "src/cadder/cad/_occt.py" = ["TID251"]  # the backend itself
 "src/cadder/cad/_occt_step.py" = ["TID251"]  # its STEP files
 "tests/test_cad_backends.py" = ["TID251"]

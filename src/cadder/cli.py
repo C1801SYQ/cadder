@@ -45,7 +45,6 @@ import typer
 from cadder.checks import DesignError
 from cadder.project import Project, find_spec, load_project
 from cadder.render import export_stls, render_pngs, select, shown, target_csg
-from cadder.step import export_steps
 
 
 def reports_errors[**P](command: Callable[P, None]) -> Callable[P, None]:
@@ -298,6 +297,8 @@ def _step_command(
     ] = False,
 ) -> None:
     """Export parts and assemblies to STEP (needs CADDER_BACKEND=occt)."""
+    from cadder.step import export_steps
+
     project: Project = ctx.obj
     export_steps(project, names, out, print_frame=print_frame, log=typer.echo)
 

@@ -30,7 +30,7 @@ import tempfile
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
-from typing import Any, TypeIs
+from typing import TYPE_CHECKING, Any, TypeIs
 
 import numpy as np
 from numpy.typing import NDArray
@@ -53,16 +53,13 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
 from cadder.cad import _mesh
+from cadder.cad._b3d import b3d
 from cadder.cad._errors import BooleanError
 from cadder.cad._mesh import MESH_TOLERANCE, SNAP_DECIMALS
 from cadder.cad._step import StepNode
 
-with warnings.catch_warnings():
-    # build123d imports lib3mf, whose ctypes structures use ``_pack_``: Python 3.14 warns once per
-    # structure, hiding real warnings. Only that warning, only while build123d is imported.
-    warnings.filterwarnings("ignore", message=".*'_pack_'.*", category=DeprecationWarning, module=r"lib3mf(\.|$)")
-    from build123d import Color, Compound, Face, Shape, Shell, Wire
-    from build123d import Solid as BSolid
+if TYPE_CHECKING:
+    from build123d import Face, Shape, Wire
 
 #: Angular tolerance (radians) of the same: about the angle between neighboring facets of a circle
 MESH_ANGLE = float(os.environ.get("CADDER_MESH_ANGLE", "0.2"))
@@ -134,7 +131,7 @@ def _regular_polygon(radius: float, sides: int) -> Face:
         (radius * math.cos(2 * math.pi * i / sides), radius * math.sin(2 * math.pi * i / sides), 0.0)
         for i in range(sides)
     ]
-    return _upward(Face(Wire.make_polygon(corners, close=True)))
+    return _upward(b3d.Face(b3d.Wire.make_polygon(corners, close=True)))
 
 
 def _key(face: Shape) -> int:
@@ -151,7 +148,7 @@ def parse_color(value: str | Sequence[float], alpha: float | None = None) -> RGB
                 digits = "".join(c * 2 for c in digits)
             channels = [int(digits[i : i + 2], 16) / 255 for i in range(0, len(digits), 2)]
         else:
-            named = tuple(Color(value))
+            named = tuple(b3d.Color(value))
             channels = list(named)
         red, green, blue = channels[:3]
         opacity = channels[3] if len(channels) > 3 else 1.0
@@ -258,7 +255,7 @@ class Solid:
         if det > 0 and abs(det - 1) < 1e-9:
             moved = self.shape.moved(_location(matrix))
         else:  # a mirror image (or a scaling): the geometry is copied, a location can't hold it
-            moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, _trsf(matrix), True).Shape())
+            moved = b3d.Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, _trsf(matrix), True).Shape())
         parts = tuple(part._moved(matrix) for part in self._parts)
         result = Solid(moved, self._carry(moved), flat=self.flat, parts=parts)
         if not self.flat:  # mesh the source once, however often it is placed
@@ -284,7 +281,7 @@ class Solid:
         if location.IsIdentity():
             return exact
         unmoved = exact.shape.wrapped.Located(TopLoc_Location())
-        copied = Shape.cast(BRepBuilderAPI_Transform(unmoved, location.Transformation(), True).Shape())
+        copied = b3d.Shape.cast(BRepBuilderAPI_Transform(unmoved, location.Transformation(), True).Shape())
         return Solid(copied, exact._carry(copied), flat=self.flat)
 
     def translate(self, v: Vec) -> Solid:
@@ -324,7 +321,7 @@ class Solid:
             return Solid._composite(_mesh.transformed(self.body(), matrix), (self,), lambda built: built[0].scale(v))
         transform = gp_Trsf()
         transform.SetScale(_origin(), factors[0])
-        moved = Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, transform, True).Shape())
+        moved = b3d.Shape.cast(BRepBuilderAPI_Transform(self.shape.wrapped, transform, True).Shape())
         parts = tuple(part.scale(v) for part in self._parts)
         return Solid(moved, self._carry(moved), flat=self.flat, parts=parts)
 
@@ -491,14 +488,12 @@ def _origin() -> Any:
 
 
 def _location(matrix: NDArray[np.float64]) -> Any:
-    from build123d import Location
-
-    return Location(_trsf(matrix))
+    return b3d.Location(_trsf(matrix))
 
 
 def _compound(faces: Sequence[Shape]) -> Shape:
     """One face as itself, several as a compound."""
-    return faces[0] if len(faces) == 1 else Compound(list(faces))
+    return faces[0] if len(faces) == 1 else b3d.Compound(list(faces))
 
 
 # --- booleans -----------------------------------------------------------------------------------
@@ -512,7 +507,7 @@ def _boolean(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list
         algo = _run(operation, first, tools)
         if algo is None:
             raise BooleanError(f"{_name(operation)} of 2D sketches failed")
-        return Solid(_unified_faces(Shape.cast(algo.Shape())), flat=True)
+        return Solid(_unified_faces(b3d.Shape.cast(algo.Shape())), flat=True)
     kind = {
         BRepAlgoAPI_Fuse: _mesh.UNION,
         BRepAlgoAPI_Cut: _mesh.DIFFERENCE,
@@ -621,7 +616,7 @@ def _checked(
     algo = _run(operation, first, tools, fuzzy)
     if algo is None:
         return None
-    shape = Shape.cast(algo.Shape())
+    shape = b3d.Shape.cast(algo.Shape())
     solids = shape.solids()
     if len(solids) == 1:
         shape = solids[0]
@@ -761,7 +756,7 @@ def _unified_faces(shape: Shape) -> Shape:
     """The faces of a 2D boolean result, with the pieces of one region merged."""
     unify = ShapeUpgrade_UnifySameDomain(shape.wrapped, True, True, True)
     unify.Build()
-    faces = Shape.cast(unify.Shape()).faces()
+    faces = b3d.Shape.cast(unify.Shape()).faces()
     return _compound(list(faces))
 
 
@@ -778,7 +773,7 @@ def _size3(size: float | Vec) -> tuple[float, float, float]:
 def cube(size: float | Vec = 1, center: bool = False) -> Solid:
     """A box with its corner at the origin (``center``: centered on it)."""
     x, y, z = _size3(size)
-    box = Solid(BSolid.make_box(x, y, z))
+    box = Solid(b3d.Solid.make_box(x, y, z))
     return box.translate([-x / 2, -y / 2, -z / 2]) if center else box
 
 
@@ -806,11 +801,11 @@ def cylinder(
     if math.isclose(start, end):  # OpenCASCADE takes no cone with equal radii
         if sides:
             return linear_extrude(Solid(_regular_polygon(start, sides), flat=True), height=h, center=center)
-        shape = BSolid.make_cylinder(start, h)
+        shape = b3d.Solid.make_cylinder(start, h)
     else:
         if sides:
             raise NotImplementedError("a polygonal cone is not supported by the OCCT backend")
-        shape = BSolid.make_cone(start, end, h)
+        shape = b3d.Solid.make_cone(start, end, h)
     solid = Solid(shape)
     return solid.translate([0, 0, -h / 2]) if center else solid
 
@@ -818,13 +813,15 @@ def cylinder(
 def sphere(r: float | None = None, d: float | None = None, fn: int | None = None) -> Solid:
     """A sphere centered on the origin."""
     _polygon_fn(fn)
-    return Solid(BSolid.make_sphere(r if r is not None else (d / 2 if d is not None else 1.0)))
+    return Solid(b3d.Solid.make_sphere(r if r is not None else (d / 2 if d is not None else 1.0)))
 
 
 def square(size: float | Vec = 1, center: bool = False) -> Solid:
     """A 2D rectangle with its corner at the origin (``center``: centered on it)."""
     width, height = (float(size),) * 2 if isinstance(size, int | float) else (float(size[0]), float(size[1]))
-    sketch = Solid(Face(Wire.make_polygon([(0, 0, 0), (width, 0, 0), (width, height, 0), (0, height, 0)])), flat=True)
+    sketch = Solid(
+        b3d.Face(b3d.Wire.make_polygon([(0, 0, 0), (width, 0, 0), (width, height, 0), (0, height, 0)])), flat=True
+    )
     return sketch.translate([-width / 2, -height / 2]) if center else sketch
 
 
@@ -834,15 +831,15 @@ def circle(r: float | None = None, d: float | None = None, fn: int | None = None
     sides = _polygon_fn(fn)
     if sides:
         return Solid(_regular_polygon(radius, sides), flat=True)
-    return Solid(Face(Wire.make_circle(radius)), flat=True)
+    return Solid(b3d.Face(b3d.Wire.make_circle(radius)), flat=True)
 
 
 def polygon(points: Sequence[Vec], paths: object = None) -> Solid:
     """A 2D polygon through the points."""
     if paths is not None:
         raise NotImplementedError("polygon(paths=...) is not supported by the OCCT backend")
-    outline = Wire.make_polygon([(float(p[0]), float(p[1]), 0.0) for p in points], close=True)
-    return Solid(_upward(Face(outline)), flat=True)
+    outline = b3d.Wire.make_polygon([(float(p[0]), float(p[1]), 0.0) for p in points], close=True)
+    return Solid(_upward(b3d.Face(outline)), flat=True)
 
 
 def _upward(face: Face) -> Face:
@@ -901,11 +898,11 @@ def rotate_extrude(
             revolved = BRepPrimAPI_MakeRevol(face.wrapped, axis)
         else:
             revolved = BRepPrimAPI_MakeRevol(face.wrapped, axis, turn)
-        solid = Shape.cast(revolved.Shape())
+        solid = b3d.Shape.cast(revolved.Shape())
         if solid.volume < 0:  # a profile left of the axis turns the solid inside out
-            solid = Shape.cast(solid.wrapped.Reversed())
+            solid = b3d.Shape.cast(solid.wrapped.Reversed())
         solids.append(solid)
-    return Solid(solids[0] if len(solids) == 1 else Compound(solids))
+    return Solid(solids[0] if len(solids) == 1 else b3d.Compound(solids))
 
 
 def paint(*args: Any, **kwargs: Any) -> Solid:
@@ -932,8 +929,8 @@ def linear_extrude(
     solids = []
     for face in flat.shape.faces():
         prism = BRepPrimAPI_MakePrism(_upward(face).wrapped, gp_Vec(0, 0, height))
-        solids.append(Shape.cast(prism.Shape()))
-    shape = solids[0] if len(solids) == 1 else Compound(solids)
+        solids.append(b3d.Shape.cast(prism.Shape()))
+    shape = solids[0] if len(solids) == 1 else b3d.Compound(solids)
     result = Solid(shape)
     return result.translate([0, 0, -height / 2]) if center else result
 
@@ -947,7 +944,7 @@ def hull(*objects: Solid | Sequence[Solid]) -> Solid:
     items = [o for item in objects for o in _many(item)]
     if all(item.flat for item in items):
         edges = [edge for item in items for face in item.shape.faces() for edge in face.outer_wire().edges()]
-        return Solid(_upward(Face(Wire.make_convex_hull(edges))), flat=True)
+        return Solid(_upward(b3d.Face(b3d.Wire.make_convex_hull(edges))), flat=True)
     return Solid._composite(_mesh.hull([item.body() for item in items]), items, _exact_hull)
 
 
@@ -960,13 +957,13 @@ def _exact_hull(items: list[Solid]) -> Solid:
     surface = manifold3d.Manifold.hull_points(points[unique]).to_mesh64()  # to_mesh() rounds to 32 bits
     vertices = np.asarray(surface.vert_properties)[:, :3]
     faces = [
-        Face(Wire.make_polygon([tuple(map(float, vertices[i])) for i in triangle], close=True))
+        b3d.Face(b3d.Wire.make_polygon([tuple(map(float, vertices[i])) for i in triangle], close=True))
         for triangle in np.asarray(surface.tri_verts)
     ]
-    shell = Shell(faces)
-    solid = BSolid(shell)
+    shell = b3d.Shell(faces)
+    solid = b3d.Solid(shell)
     if solid.volume < 0:
-        solid = BSolid(Shell([-f for f in faces]))
+        solid = b3d.Solid(b3d.Shell([-f for f in faces]))
     return Solid(solid.clean())
 
 
@@ -1068,7 +1065,7 @@ def _offset_sketch(sketch: Solid, amount: float, *, round_corners: bool, chamfer
 def _union_faces(faces: Sequence[Shape]) -> Solid:
     """The faces as one sketch, overlapping ones merged."""
     if not faces:
-        return Solid(Compound([]), flat=True)
+        return Solid(b3d.Compound([]), flat=True)
     return union([Solid(face, flat=True) for face in faces])
 
 
@@ -1120,19 +1117,17 @@ def _sketch_from_polygons(section: Any) -> Solid:
         polygons = sorted(part.to_polygons(), key=_signed_area, reverse=True)  # the outline first
         if not polygons:  # an offset that leaves nothing
             continue
-        wires = [Wire.make_polygon([(float(x), float(y), 0.0) for x, y in p], close=True) for p in polygons]
-        faces.append(_upward(Face(wires[0], wires[1:]) if len(wires) > 1 else Face(wires[0])))
-    return Solid(_compound(faces) if faces else Compound([]), flat=True)
+        wires = [b3d.Wire.make_polygon([(float(x), float(y), 0.0) for x, y in p], close=True) for p in polygons]
+        faces.append(_upward(b3d.Face(wires[0], wires[1:]) if len(wires) > 1 else b3d.Face(wires[0])))
+    return Solid(_compound(faces) if faces else b3d.Compound([]), flat=True)
 
 
 def _offset_face(face: Face, amount: float, round_corners: bool) -> Shape:
     """``face`` grown by ``amount``, its corners rounded or sharp."""
-    from build123d import Kind
-
-    kind = Kind.ARC if round_corners else Kind.INTERSECTION
+    kind = b3d.Kind.ARC if round_corners else b3d.Kind.INTERSECTION
     outer = face.outer_wire().offset_2d(amount, kind=kind)
     holes = [inner.offset_2d(-amount, kind=kind) for inner in face.inner_wires()]
-    return _upward(Face(outer, holes) if holes else Face(outer))
+    return _upward(b3d.Face(outer, holes) if holes else b3d.Face(outer))
 
 
 def _chamfered_offset(face: Face, delta: float) -> Shape:
@@ -1160,7 +1155,7 @@ def _chamfered_offset(face: Face, delta: float) -> Shape:
             result += [along1, along2]
         else:
             result.append((float(miter[0]), float(miter[1])))
-    return _upward(Face(Wire.make_polygon([(x, y, 0.0) for x, y in result], close=True)))
+    return _upward(b3d.Face(b3d.Wire.make_polygon([(x, y, 0.0) for x, y in result], close=True)))
 
 
 def _cut_points(
@@ -1200,7 +1195,7 @@ def _corners(face: Face) -> list[tuple[float, float]]:
     points: list[tuple[float, float]] = []
     explorer = BRepTools_WireExplorer(wire.wrapped)
     while explorer.More():
-        edge = Shape.cast(explorer.Current())
+        edge = b3d.Shape.cast(explorer.Current())
         if edge.geom_type.name != "LINE":
             raise NotImplementedError("a chamfered offset of a sketch with curved edges")
         start = edge.start_point()  # (which follows the edge's orientation in the wire)
@@ -1242,7 +1237,7 @@ def _import_svg(path: str) -> list[Face]:
             continue
         for face in faces_from_wire_soup(outlines):
             moved = BRepBuilderAPI_Transform(face, upward, True).Shape()
-            faces.append(_upward(Face(TopoDS.Face(moved))))
+            faces.append(_upward(b3d.Face(TopoDS.Face(moved))))
     return faces
 
 

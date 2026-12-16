@@ -18,7 +18,6 @@ from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cadder import cad
 from cadder.project import Project
 
 if TYPE_CHECKING:
@@ -69,6 +68,8 @@ def export_stls(
 ) -> list[Path]:
     """Export the project's parts as STL (default: all printed ones); returns the paths."""
 
+    from cadder import cad
+
     project.check_design()
     parts = project.parts()
     out_dir = out_dir or project.path("stl")
@@ -114,6 +115,8 @@ def csg_text(built: Solid | list[Solid], directory: Path) -> str:
 def target_csg(project: Project, name: str, directory: Path) -> str:
     """CSG source of a part (in its output orientation) or assembly; ``import()`` paths are
     relative to ``directory`` (:func:`csg_text`)."""
+    from cadder import cad
+
     if cad.BACKEND != "pythonscad":
         raise RuntimeError(
             "OpenSCAD CSG is the PythonSCAD backend's: it has no counterpart on CADDER_BACKEND=" + cad.BACKEND
@@ -143,6 +146,8 @@ def render_pngs(
     ``INSPECT_VIEWS`` (``<renders>/inspect/<name>_<view>.png``) for checking a change from
     all sides.
     """
+    from cadder import cad
+
     out_dir = out_dir or project.path("renders")
     views: dict[str, tuple[float, float, float] | None]
     if inspect:
