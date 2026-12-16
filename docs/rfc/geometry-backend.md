@@ -403,6 +403,17 @@ original ids.
   export's coarse facets the mesh boolean left needles, which moved results (one part's
   utilization from 0.82 to 1.16, another from MARGINAL to INCONCLUSIVE). A `BooleanError` can
   therefore also come from `cadder fem` (and `cadder freecad`, §16).
+- **Known limit: sliver triangles in boolean meshes.** manifold3d's booleans leave a few
+  needle-thin triangles where surfaces cross at shallow angles, with edges far below the facet
+  size. Measured on 60 random booleans (a cube minus four tilted cylinders, united with a sphere):
+  42 had at least one triangle of area < 1e-9 mm², the shortest edge was 1.1e-5 mm, and none was
+  shorter than 1e-6 mm; the fixture parts and the hardware gallery have none under 4e-3 mm
+  (the shortest, 5e-4 mm, is the levelling foot's ball and stud). A downstream project reported
+  edges under 1e-6 mm in two parts' STL; they are the same needles at their smallest. The STL
+  writes nine significant digits, so the export adds nothing. They are not removed, because the
+  mesh is closed only with them: dropping or collapsing them (or welding at 1e-5 mm, which does
+  exactly that) opens the mesh, and a tolerance that merges them moves volumes (the vertex weld is
+  1e-7 mm and the snap 1e-9 mm). A tool that needs a clean mesh should remesh, not weld.
 
 ## 16. FreeCAD export from B-rep solids (2026-12-15)
 

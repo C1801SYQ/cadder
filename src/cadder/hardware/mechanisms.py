@@ -207,7 +207,11 @@ class LevelingFoot(Hardware):
         cup = cylinder(d=self.base_dia * 0.8, h=center - pad_top + 0.01).translate([0, 0, pad_top - 0.01])
         ball = sphere(r=ball_r).translate([0, 0, center])
         stud = cylinder(d=self.thread, h=self.stud_length).translate([0, 0, self.base_height - 0.01])
-        return (pad | cup | ball | stud).color("Silver")
+        # The stud touches the ball only at its top, and a faceted ball's top lies lower than its radius
+        # says, so a thin pin through the ball into the stud ties them together (it is inside both).
+        pin_top = self.base_height + min(1.0, self.stud_length / 2)
+        pin = cylinder(d=self.thread / 10, h=pin_top - center).translate([0, 0, center])
+        return (pad | cup | ball | stud | pin).color("Silver")
 
     def standard_handles(self) -> dict[str, HandleSet]:
         return {

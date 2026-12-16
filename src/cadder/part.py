@@ -562,11 +562,14 @@ class Part(Component):
         """The part on the cut list, measured on its output geometry (:meth:`print_solid`, which
         should lie along the axes): a cut part's length is its longest side, a sheet part's
         outline its two longest sides and its thickness the shortest. The sides are the solid's
-        own bounding box: exact on the OpenCASCADE backend (a round sheet is not measured on its
-        facets), the mesh's on PythonSCAD."""
+        own bounding box: exact on the OpenCASCADE backend (a round sheet, or one with holes, is not
+        measured on its facets: the B-rep of a boolean result is built for it, and if that fails the
+        mesh is measured), the mesh's on PythonSCAD."""
         if not self.kind.cut:
             raise ValueError(f"part {self.name} is {self.kind}, not cut: it is on no cut list")
-        small, middle, large = sorted(float(v) for v in self.print_solid().size)
+        from cadder import cad
+
+        small, middle, large = sorted(float(v) for v in cad.exact_size(self.print_solid()))
         if self.kind is PartKind.SHEET:
             return CutPiece(self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle)
         return CutPiece(self.stock or f"Section {_mm(middle)} × {_mm(small)}", self._cut_material(), large)

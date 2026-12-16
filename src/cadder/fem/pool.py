@@ -177,6 +177,21 @@ def _describe(leases: list[Entry]) -> str:
     return "held by " + ", ".join(f"{lease.label} {lease.gb:.0f} GB (pid {lease.pid})" for lease in leases)
 
 
+def held_gb(pid: int) -> float | None:
+    """The memory (GB) the process ``pid`` holds from the pool right now, None if it holds none. Only
+    reads: unlike the pool's own look at the leases it removes nothing, so it can be asked of a
+    process that has just died."""
+    total, found = 0.0, False
+    for path in (pool_dir() / "leases").glob("*.json"):
+        try:
+            data = json.loads(path.read_text())
+            if data["pid"] == pid:
+                total, found = total + float(data["gb"]), True
+        except OSError, ValueError, KeyError:
+            continue
+    return total if found else None
+
+
 def _peak_child_gb() -> float:
     """The largest resident size (GB) any child process of this one (a CalculiX run) has reached."""
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss

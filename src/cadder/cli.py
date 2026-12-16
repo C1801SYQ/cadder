@@ -168,7 +168,7 @@ def run_fem_batch(
     typer.echo(f"checking {len(wanted)} in parallel, the memory pool gating them: {', '.join(wanted)}")
     logs = Path(tempfile.mkdtemp(prefix="cadder-fem-batch-"))
     with stopped_by_signals():
-        codes = batch.run_all(wanted, sys.argv, logs)
+        codes = batch.run_all(wanted, sys.argv, logs, typer.echo)
     ok = all(code == 0 for code in codes.values())
     assemblies = [a.name for a in project.assembly_checks().values() if a.members and set(a.members) <= set(wanted)]
     if assemblies:  # judged from their members' fresh results

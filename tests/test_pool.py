@@ -243,3 +243,13 @@ def test_two_real_processes_never_hold_more_than_the_budget(tmp_path):
         most = max(most, running)
     assert most == 2
     assert held() == 0 and tickets() == 0
+
+
+def test_held_gb_reads_the_lease_of_a_process_without_removing_the_leases_of_dead_ones(tmp_path, monkeypatch):
+    monkeypatch.setenv(pool.POOL_DIR_ENV, str(tmp_path))
+    leases = tmp_path / "leases"
+    leases.mkdir()
+    (leases / "a.json").write_text(json.dumps({"pid": 999999, "min_gb": 1, "gb": 12, "label": "x", "since": 0}))
+    (leases / "b.json").write_text(json.dumps({"pid": 999999, "min_gb": 1, "gb": 4, "label": "x", "since": 0}))
+    assert pool.held_gb(999999) == 16 and pool.held_gb(1) is None
+    assert len(list(leases.glob("*.json"))) == 2
