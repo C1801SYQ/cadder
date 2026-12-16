@@ -5,12 +5,20 @@ that don't fit, so there is nothing to divide by hand. Each process is an ordina
 (independent: one failure doesn't stop the others) and records its own verdict under the lock of
 ``verdicts.toml``."""
 
+import os
+import signal
 import subprocess
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from cadder.fem import pool
+from cadder.fem.summary import elapsed_text
 from cadder.project import Project
+
+#: Seconds between the looks at the running checks.
+POLL_S = 0.2
 
 #: Options of ``cadder fem`` that choose the checks to run, and the ones among them that take a value.
 SELECTORS = ("--stale", "--changed-since")
@@ -56,17 +64,64 @@ def child_command(argv: Sequence[str], name: str) -> list[str]:
     return [*entry, *argv[1:at], "fem", name, *options]
 
 
-def run_all(names: Sequence[str], argv: Sequence[str], folder: Path) -> dict[str, int]:
+def killed_by(code: int) -> signal.Signals | None:
+    """The signal that ended a process with exit ``code`` (negative as Popen reports it, or 128 + n as
+    a shell does), None if it exited by itself (a failing check exits 1)."""
+    number = -code if code < 0 else code - 128 if code > 128 else 0
+    try:
+        found = signal.Signals(number)
+    except ValueError:
+        return None
+    return found if number else None
+
+
+def end_line(name: str, code: int, seconds: float, leased: float | None) -> str:
+    """The line that says how the check ``name`` ended after ``seconds``."""
+    took = elapsed_text(seconds)
+    if (cause := killed_by(code)) is None:
+        return f"{name}: {'finished' if code == 0 else f'failed (exit {code})'} after {took}"
+    text = f"{name}: KILLED by {cause.name} after {took}"
+    if cause is signal.SIGKILL:
+        text += ": most likely the operating system ran out of memory and killed it or its CalculiX run"
+        if leased is not None:
+            text += f" (the memory pool had leased it {leased:.0f} GB)"
+        text += "; lower CADDER_FEM_MEMORY_GB, or check fewer parts at once"
+    return text
+
+
+def run_all(
+    names: Sequence[str], argv: Sequence[str], folder: Path, say: Callable[[str], None] = lambda _: None
+) -> dict[str, int]:
     """Start ``cadder fem NAME`` for each of ``names`` at once, wait for all and return their exit codes.
-    Each run's output goes to ``folder/NAME.log``; an interrupt stops them all."""
+    Each run's output goes to ``folder/NAME.log`` as it is written (the children don't buffer it); ``say``
+    gets a line when each check starts and when it ends, and says by which signal one was killed. An
+    interrupt stops them all."""
     running: dict[str, subprocess.Popen[bytes]] = {}
+    began: dict[str, float] = {}
+    leased: dict[str, float] = {}
+    codes: dict[str, int] = {}
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
     try:
         for name in names:
             with (folder / f"{name}.log").open("wb") as log:  # the child keeps its own copy of the handle
                 running[name] = subprocess.Popen(
-                    child_command(argv, name), stdout=log, stderr=subprocess.STDOUT, cwd=Path.cwd()
+                    child_command(argv, name), stdout=log, stderr=subprocess.STDOUT, cwd=Path.cwd(), env=env
                 )
-        return {name: process.wait() for name, process in running.items()}
+            began[name] = time.monotonic()
+            say(f"{name}: started (log: {folder / f'{name}.log'})")
+        while len(codes) < len(running):
+            for name, process in running.items():
+                if name in codes:
+                    continue
+                if (code := process.poll()) is None:
+                    if (held := pool.held_gb(process.pid)) is not None:
+                        leased[name] = held  # remembered: the lease of a killed process is reclaimed
+                    continue
+                codes[name] = code
+                say(end_line(name, code, time.monotonic() - began[name], leased.get(name)))
+            if len(codes) < len(running):
+                time.sleep(POLL_S)
+        return codes
     except BaseException:
         for process in running.values():
             if process.poll() is None:

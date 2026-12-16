@@ -18,6 +18,7 @@ frame (:attr:`MaterialPart.frame`): its output frame (the STL) or the installed 
 frame, where it sits in assemblies and loads are easiest to state).
 """
 
+import contextlib
 import dataclasses
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -36,7 +37,11 @@ from cadder.regions import Cylinder, Region
 from cadder.types import Axes, Frame, Matrix, Vec3
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
+
+#: The solid of every part built so far: equal parts (the screws of one size, however many instances
+#: an assembly has) are one solid, built and meshed once
+_SOLIDS: dict[Component, Solid] = {}
 
 #: Safety factor on strength when a part doesn't state one: deliberately large while the
 #: material values are assumed.
@@ -502,7 +507,14 @@ class Part(Component):
         return new solids, but setting attributes on it would change every later call's."""
         cached: Solid | None = self.__dict__.get("_solid")
         if cached is None:
-            cached = self.build()
+            try:
+                cached = _SOLIDS.get(self)
+            except TypeError:  # a field that cannot be hashed: only this instance keeps its solid
+                cached = None
+            if cached is None:
+                cached = self.build()
+                with contextlib.suppress(TypeError):
+                    _SOLIDS[self] = cached
             object.__setattr__(self, "_solid", cached)
         return cached
 
@@ -549,12 +561,15 @@ class Part(Component):
     def cut_piece(self) -> CutPiece:
         """The part on the cut list, measured on its output geometry (:meth:`print_solid`, which
         should lie along the axes): a cut part's length is its longest side, a sheet part's
-        outline its two longest sides and its thickness the shortest."""
+        outline its two longest sides and its thickness the shortest. The sides are the solid's
+        own bounding box: exact on the OpenCASCADE backend (a round sheet, or one with holes, is not
+        measured on its facets: the B-rep of a boolean result is built for it, and if that fails the
+        mesh is measured), the mesh's on PythonSCAD."""
         if not self.kind.cut:
             raise ValueError(f"part {self.name} is {self.kind}, not cut: it is on no cut list")
-        points, _ = self.print_solid().mesh()
-        extent = np.ptp(np.asarray(points, dtype=float), axis=0) if points else np.zeros(3)
-        small, middle, large = sorted(float(v) for v in extent)
+        from cadder import cad
+
+        small, middle, large = sorted(float(v) for v in cad.exact_size(self.print_solid()))
         if self.kind is PartKind.SHEET:
             return CutPiece(self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle)
         return CutPiece(self.stock or f"Section {_mm(middle)} × {_mm(small)}", self._cut_material(), large)

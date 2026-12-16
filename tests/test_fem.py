@@ -14,9 +14,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 from demo.project import LIBRARY
-from pythonscad import cube, cylinder, export
 
 from beams import LOAD_N, H, L, W, pinned_beam_spec
+from cadder.cad import cube, cylinder, export
 from cadder.cli import stopped_by_signals
 from cadder.fem import ccx, pool, solve
 from cadder.fem.applied import SpecError, force_on_region, moment_on_region, net_force, rigid_load
@@ -963,7 +963,7 @@ def test_each_mesh_starts_its_contact_search_from_the_rougher_ones_and_ends_wher
     tmp_path, part, most_fine_solves
 ):
     stl = tmp_path / "beam.stl"
-    export(cube([L, W, H]), str(stl))
+    write_box_stl(stl, PYTHONSCAD_BOX)
 
     def run(seed: bool) -> tuple[FemResult, dict[str, int]]:
         options = RunOptions(size=4.0, refine="always", graded=False, seed_contact=seed)
@@ -1048,6 +1048,11 @@ def seated_beam_part(load_z: float, clearance: float) -> PrintedPart:
 #: and order another geometry backend writes. gmsh's mesh of it is one on which CalculiX solves a
 #: system with nothing holding the beam along z to a movement of 1e11 mm instead of failing.
 SHUFFLED_BOX = "756 762 157 213 173 465 372 045 064 260 510 012"
+
+
+#: The same box as PythonSCAD writes it. A test that counts CalculiX solves on a mesh of the box uses
+#: these diagonals, not the exporting backend's: the count follows the mesh, which follows them.
+PYTHONSCAD_BOX = "357 531 064 602 051 504 567 654 637 362 032 301"
 
 
 def write_box_stl(path: Path, triangles: str) -> None:

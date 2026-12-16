@@ -1,11 +1,11 @@
 ---
 name: cadder-project
-description: How to work in a CAD project built on cadder (PythonSCAD parts, assemblies by handles, FEM checks, the cadder CLI). Use when changing parts, assemblies, hardware or FEM specs in a repository whose pyproject.toml has a [tool.cadder] section, or when starting a new cadder project.
+description: How to work in a CAD project built on cadder (parts, assemblies by handles, FEM checks, the cadder CLI). Use when changing parts, assemblies, hardware or FEM specs in a repository whose pyproject.toml has a [tool.cadder] section, or when starting a new cadder project.
 ---
 
 # Working in a cadder project
 
-A cadder project is a Python package on PythonSCAD whose `pyproject.toml` names its
+A cadder project is a Python package built on cadder (geometry from `cadder.cad`) whose `pyproject.toml` names its
 `cadder.project.Project` under `[tool.cadder] project`. cadder is the framework; the rules for
 code and process are cadder's, and the project adds only its own.
 
@@ -28,7 +28,7 @@ parts, loads, layout) → the project. cadder never imports a project.
 |---|---|
 | `cadder check` | Design rules, assembly problems, key numbers |
 | `cadder stl [NAMES]` | Export the parts' STLs |
-| `cadder render [NAMES] --inspect` | Every view of what you changed (needs the PythonSCAD app); look at the PNGs |
+| `cadder render [NAMES] --inspect` | Every view of what you changed; look at the PNGs |
 | `cadder part [--list] [NAME] [--json]` | A part's print profile, material and FEM spec |
 | `cadder fem-summary [--stale]` | One line per check: verdict, fresh/stale, governing criterion, what changed (read this, not `report.md`) |
 | `cadder fem-status` | Which FEM verdicts are missing or stale |
@@ -144,5 +144,5 @@ it is committed. Do not start a project session with uncommitted cadder edits in
 ## Starting a new project
 
 `cadder init PATH --name PACKAGE` writes a complete small project (package, tests, Makefile,
-preview script, CLAUDE.md, the plugin enabled in `.claude/settings.json`); see cadder's README,
+CLAUDE.md, the plugin enabled in `.claude/settings.json`); see cadder's README,
 "Starting a project".

@@ -5,22 +5,26 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from demo.project import PROJECT
-from pythonscad import color, cube, linear_extrude
 from typer.testing import CliRunner
 
+from cadder import cad
+from cadder.cad import color, cube, linear_extrude
 from cadder.cli import make_app
 from cadder.geometry import load_sketch
 from cadder.hardware.vslot import SKETCH_DIR
 from cadder.render import csg_text, render_failed
 
 
+@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="OpenSCAD CSG text is PythonSCAD's")
 def test_csg_of_an_assembly_holds_every_solid() -> None:
     text = csg_text([color(cube(1), "red"), color(cube(2), "blue")], Path.cwd())
     assert text.count("cube(") == 2
     assert not text.startswith("[")
 
 
+@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="OpenSCAD CSG text is PythonSCAD's")
 def test_csg_sketch_imports_resolve_from_the_csg_folder(tmp_path: Path) -> None:
     profile = linear_extrude(load_sketch(SKETCH_DIR / "vslot_2020.svg"), height=10)
     text = csg_text(profile, tmp_path)
@@ -29,6 +33,7 @@ def test_csg_sketch_imports_resolve_from_the_csg_folder(tmp_path: Path) -> None:
     assert all((tmp_path / f).resolve() == (SKETCH_DIR / "vslot_2020.svg").resolve() for f in files)
 
 
+@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="OpenSCAD CSG text is PythonSCAD's")
 def test_cli_writes_a_part_or_assembly_as_csg(tmp_path: Path) -> None:
     runner = CliRunner()
     printed = runner.invoke(make_app(PROJECT), ["csg", "stack"])

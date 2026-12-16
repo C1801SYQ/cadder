@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cadder import cpsk
+from cadder import cad, cpsk
 from cadder.geometry import load_sketch, teardrop
 from cadder.hardware import VSLOT_SPEC
 from cadder.hardware.vslot import PROFILE_SKETCHES, SKETCH_DIR, vslot_profile
@@ -68,6 +68,7 @@ def test_sketch_units_origin_and_holes(tmp_path):
     assert high == pytest.approx([35, 25])
 
 
+@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="fn= sets facets on the PythonSCAD backend only")
 def test_curve_facets_follow_fn():
     coarse = load_sketch(SKETCH_DIR / "vslot_2020.svg")
     fine = load_sketch(SKETCH_DIR / "vslot_2020.svg", fn=64)

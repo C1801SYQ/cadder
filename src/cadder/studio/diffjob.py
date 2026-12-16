@@ -17,9 +17,10 @@ from pathlib import Path
 
 def _run(spec: str, rev_a: str, rev_b: str, out_dir: str, result_file: str, conn: Connection) -> None:
     """The subprocess: send ``("step", text)`` as it goes, then ``("done", None)`` or
-    ``("error", traceback)``."""
+    ``("error", text)``: the message of a :class:`~cadder.diff.run.DiffError` (a revision that
+    cannot be built: it says why), the traceback of anything else."""
     try:
-        from cadder.diff.run import run_diff
+        from cadder.diff.run import DiffError, run_diff
         from cadder.project import load_project
 
         project = load_project(spec)
@@ -27,6 +28,8 @@ def _run(spec: str, rev_a: str, rev_b: str, out_dir: str, result_file: str, conn
         conn.send(("step", "measuring the added and removed material"))
         Path(result_file).write_text(json.dumps(result.report_data(), separators=(",", ":")))
         conn.send(("done", None))
+    except DiffError as error:
+        conn.send(("error", str(error)))
     except BaseException:
         conn.send(("error", traceback.format_exc()))
     finally:

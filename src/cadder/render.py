@@ -1,10 +1,12 @@
 """Exports of a project: STL files of its parts and PNG renders of parts and assemblies.
 
-STL export uses the ``pythonscad`` Python module. PNG rendering needs the PythonSCAD
-application (``pythonscad`` on the PATH, ``$PYTHONSCAD`` or an explicit path): the pip module
-has no image export. The geometry is built here, in this environment's Python, and handed to the
-application as an OpenSCAD CSG file: the signed application can't load native extensions from
-this environment (numpy, planegcs), so it can't run the project's code itself.
+STL export goes through :mod:`cadder.cad`. PNG rendering depends on the geometry backend. With
+PythonSCAD it needs the application (``pythonscad`` on the PATH, ``$PYTHONSCAD`` or an explicit
+path): the pip module has no image export. The geometry is built here, in this environment's
+Python, and handed to the application as an OpenSCAD CSG file: the signed application can't load
+native extensions from this environment (numpy, planegcs), so it can't run the project's code
+itself. With the OpenCASCADE backend the meshes are drawn by VTK (:mod:`cadder.render_vtk`),
+from the same camera angles.
 """
 
 import contextlib
@@ -19,7 +21,7 @@ from typing import TYPE_CHECKING
 from cadder.project import Project
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 #: Image size and camera options passed to PythonSCAD for every render.
 RENDER_OPTIONS = (
@@ -65,7 +67,8 @@ def export_stls(
     log: Callable[[str], None] = print,
 ) -> list[Path]:
     """Export the project's parts as STL (default: all printed ones); returns the paths."""
-    from pythonscad import export
+
+    from cadder import cad
 
     project.check_design()
     parts = project.parts()
@@ -74,7 +77,7 @@ def export_stls(
     written = []
     for name in select(names, [n for n, p in parts.items() if p.kind.printed]):
         path = out_dir / f"{name}.stl"
-        export(parts[name].print_solid(), str(path))
+        cad.export(parts[name].print_solid(), str(path))
         log(f"wrote {shown(project, path)}")
         written.append(path)
     return written
@@ -112,6 +115,12 @@ def csg_text(built: Solid | list[Solid], directory: Path) -> str:
 def target_csg(project: Project, name: str, directory: Path) -> str:
     """CSG source of a part (in its output orientation) or assembly; ``import()`` paths are
     relative to ``directory`` (:func:`csg_text`)."""
+    from cadder import cad
+
+    if cad.BACKEND != "pythonscad":
+        raise RuntimeError(
+            "OpenSCAD CSG is the PythonSCAD backend's: it has no counterpart on CADDER_BACKEND=" + cad.BACKEND
+        )
     parts = project.parts()
     return csg_text(parts[name].print_solid() if name in parts else project.assemblies()[name].solids(), directory)
 
@@ -130,13 +139,15 @@ def render_pngs(
     inspect: bool = False,
     log: Callable[[str], None] = print,
 ) -> list[Path]:
-    """Render parts and assemblies to PNG with the PythonSCAD application.
+    """Render parts and assemblies to PNG: with the PythonSCAD application, or with VTK on the
+    OpenCASCADE backend.
 
     One normal view per name (``<renders>/<name>.png``), or with ``inspect`` every view of
     ``INSPECT_VIEWS`` (``<renders>/inspect/<name>_<view>.png``) for checking a change from
     all sides.
     """
-    exe = find_pythonscad(binary)
+    from cadder import cad
+
     out_dir = out_dir or project.path("renders")
     views: dict[str, tuple[float, float, float] | None]
     if inspect:
@@ -146,6 +157,19 @@ def render_pngs(
         views = {"": None}
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
+    if cad.BACKEND == "occt":
+        from cadder.render_vtk import render_png
+
+        parts, assemblies = project.parts(), project.assemblies()
+        for name in select(names, [*parts, *assemblies]):
+            solids = [parts[name].print_solid()] if name in parts else assemblies[name].solids()
+            for view, rotation in views.items():
+                path = out_dir / (f"{name}_{view}.png" if view else f"{name}.png")
+                render_png(solids, path, rotation or INSPECT_VIEWS["iso"])
+                log(f"wrote {shown(project, path)}")
+                written.append(path)
+        return written
+    exe = find_pythonscad(binary)
     with tempfile.TemporaryDirectory() as tmp:
         for name in select(names, [*project.parts(), *project.assemblies()]):
             csg = Path(tmp) / f"{name}.csg"

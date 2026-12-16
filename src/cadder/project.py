@@ -77,6 +77,7 @@ DEFAULT_OUTPUTS: Mapping[str, str] = {
     "renders": "renders",
     "fem": "fem/results",
     "freecad": "freecad",
+    "step": "step",
     "drilling": "drawings",
     "build": "build",
 }
@@ -142,7 +143,7 @@ class Project:
 
     def path(self, output: str) -> Path:
         """Folder of an output kind (a key of :data:`DEFAULT_OUTPUTS`)."""
-        return self.root / self.outputs[output]
+        return self.root / self.outputs.get(output, DEFAULT_OUTPUTS[output])
 
     def ledger_path(self) -> Path | None:
         """The IPN ledger file, if the project keeps one."""

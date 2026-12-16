@@ -5,19 +5,23 @@ build-backend = "uv_build"  # finds src/cadder itself; ships every file in it (S
 [project]
 name = "cadder"
 version = "0.1.0"
-description = "Framework for software-driven CAD projects on PythonSCAD: parts, assemblies, FEM, diff, FreeCAD"
+description = "Framework for software-driven CAD projects in Python: parts, assemblies, STEP, FEM, diff, FreeCAD"
 readme = "README.md"
 license = "LGPL-3.0-or-later"
 license-files = ["LICENSE", "LICENSES/*.txt"]
 requires-python = ">=3.14"
 dependencies = [
+    "build123d>=0.14",  # the geometry backend: OpenCASCADE (cadder.cad)
+    "cadquery-ocp-novtk>=8.0",
+    "manifold3d>=3.0",  # hulls of 3D solids, mesh repair
     "numpy>=2",
+    "ocpsvg>=0.7",  # SVG outlines as OpenCASCADE faces (cadder.cad)
     "planegcs>=0.9.6",  # FreeCAD's sketch solver (CPSK); macOS builds it from source: brew install eigen boost
-    "pythonscad>=1.1",
     "rectpack>=0.2.2",
     "reportlab>=5.1.2",
     "svglib>=2.4.0",
     "typer>=0.29.2",
+    "vtk>=9.7",  # renders
 ]
 
 [tool.uv.build-backend]
@@ -25,6 +29,7 @@ module-name = ["cadder", "cpsk_core", "pythonscad-stubs"]
 
 [project.optional-dependencies]
 diff = ["manifold3d>=3.0"]
+pythonscad = ["pythonscad>=1.1"]  # the deprecated mesh backend (CADDER_BACKEND=pythonscad)
 # cadder.fem: the mesher, the picture renderer and the installer of CalculiX (``cadder fem-setup``)
 fem = ["gmsh>=4.15", "manifold3d>=3.0", "py-rattler>=0.29", "pytetwild>=0.4.2", "vtk>=9.7"]
 photo = ["opencv-python-headless>=4.10", "pillow>=11", "pillow-heif>=0.20"]  # cadder.photo
@@ -75,6 +80,16 @@ ignore = [
 # cadder is a framework: it never imports a project (its tests use their own fixture project)
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "plotzker".msg = "cadder must not depend on a project"
+"pythonscad".msg = "import geometry from cadder.cad: the backend module is the only one that imports pythonscad"
+"build123d".msg = "import geometry from cadder.cad: its backend modules are the only ones that import build123d"
+
+[tool.ruff.lint.per-file-ignores]
+"src/cadder/cad/_pythonscad.py" = ["TID251"]  # the backend itself
+"src/cadder/cad/_b3d.py" = ["TID251"]  # the lazy import of it
+"src/cadder/cad/_occt.py" = ["TID251"]  # the backend itself
+"src/cadder/cad/_occt_step.py" = ["TID251"]  # its STEP files
+"tests/test_cad_backends.py" = ["TID251"]
+"src/cadder/diff/snapshot.py" = ["TID251"]  # runs old revisions of a project, which import pythonscad
 
 [tool.ruff.lint.isort]
 known-first-party = ["cadder", "cpsk_core", "cpsk_freecad"]
@@ -93,7 +108,7 @@ ignore_errors = true
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["manifold3d", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
+module = ["manifold3d", "ocpsvg.*", "OCP.*", "vtk", "vtk.*", "FreeCAD", "Part", "Sketcher", "pillow_heif", "rectpack", "reportlab.*", "svglib.*"]  # no type stubs (FreeCAD's: the CPSK addon)
 ignore_missing_imports = true
 
 # deptry (`make check`): every import is a declared dependency, every dependency is imported
@@ -105,6 +120,7 @@ extend_exclude = ["freecad-addon", "src/cadder/freecad/cadder_fcstd_build\\.py"]
 [tool.deptry.per_rule_ignores]
 # gmsh: run as a subprocess (``python -c "import gmsh"``, cadder.tools.gmsh_command); pytetwild: its
 # compiled extension is loaded by path (cadder.fem.tetwild), as its package imports PyVista
-DEP002 = ["gmsh", "pytetwild"]
+# build123d: imported lazily through importlib (cadder.cad._b3d); deptry skips its TYPE_CHECKING imports
+DEP002 = ["build123d", "gmsh", "pytetwild"]
 # cadder.testing is a pytest plugin: pytest imports it, so pytest is there whenever it runs
 DEP004 = ["pytest"]

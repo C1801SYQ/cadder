@@ -15,13 +15,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pythonscad import cylinder
-
+from cadder.cad import cylinder
 from cadder.drawing import SvgDrawing, markdown_table, stroke, write_pdf
-from cadder.geometry import FN_HOLE
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 Face = Literal["top", "underside"]
 SIDE_TOP: Face = "top"
@@ -85,12 +83,12 @@ class DrilledBoard:
         thickness = self.size[2]
         if hole.side == SIDE_UNDER:
             if hole.depth is None:
-                return cylinder(d=hole.dia, h=thickness + 2, fn=FN_HOLE).translate([hole.x, hole.y, -thickness - 1])
-            return cylinder(d=hole.dia, h=hole.depth + 1, fn=FN_HOLE).translate([hole.x, hole.y, -thickness - 1])
-        cutter = cylinder(d=hole.dia, h=thickness + 2, fn=FN_HOLE).translate([hole.x, hole.y, -thickness - 1])
+                return cylinder(d=hole.dia, h=thickness + 2).translate([hole.x, hole.y, -thickness - 1])
+            return cylinder(d=hole.dia, h=hole.depth + 1).translate([hole.x, hole.y, -thickness - 1])
+        cutter = cylinder(d=hole.dia, h=thickness + 2).translate([hole.x, hole.y, -thickness - 1])
         if hole.countersink_dia:
             depth = (hole.countersink_dia - hole.dia) / 2
-            cutter = cutter | cylinder(d1=hole.dia, d2=hole.countersink_dia, h=depth, fn=FN_HOLE).translate(
+            cutter = cutter | cylinder(d1=hole.dia, d2=hole.countersink_dia, h=depth).translate(
                 [hole.x, hole.y, -depth]
             )
         return cutter

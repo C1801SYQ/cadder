@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from demo.project import PROJECT
 from demo.slide import COVER, RAIL, SCREW, SLED, SLED_ASSEMBLY, SLIDE_ASSEMBLY, TAB, TAB_RIGHT, cover
-from pythonscad import cube
 
 from cadder.assembly import Assembly, AssemblyBuilder, Fixed, Parameter, Revolute, registration_problems
+from cadder.cad import cube
 from cadder.handles import Handle, face_handle, handle, mate_placement
 from cadder.hardware import metric
 from cadder.part import Part

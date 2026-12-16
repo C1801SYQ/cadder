@@ -337,3 +337,50 @@ def test_snapshot_builds_the_project_of_a_revision(tmp_path: Path) -> None:
     assert sorted(snapshot.parts) == ["block", "cover", "plate", "sled", "tab", "tab_right", "tag"]
     assert snapshot.parts["block"].source == "src/demo/project.py"
     assert sorted(snapshot.assemblies) == ["sled", "slide", "stack"]
+
+
+def _fails_to_build(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    """Make the snapshot of revision ``bad`` fail to build, as one that needs a missing module does."""
+    from cadder.diff import run as diff_run
+
+    def fake(_repo: Path, rev: str, _cache: Path, _config: BuildConfig) -> Snapshot:
+        if rev == bad:
+            return Snapshot(
+                rev, rev, error="Traceback (most recent call last):\nModuleNotFoundError: No module named 'gone'"
+            )
+        return Snapshot(rev, rev, {"p": PartFile(None)})
+
+    monkeypatch.setattr(diff_run, "take_snapshot", fake)
+
+
+def test_a_revision_that_cannot_be_built_is_an_error_not_every_part_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from demo.project import PROJECT
+
+    from cadder.diff.run import DiffError, run_diff
+
+    _fails_to_build(monkeypatch, "OLD")
+    with pytest.raises(
+        DiffError, match="the base revision OLD could not be built: ModuleNotFoundError: No module named 'gone'"
+    ):
+        run_diff(PROJECT, "OLD", "WORKTREE", tmp_path)
+    _fails_to_build(monkeypatch, "WORKTREE")
+    with pytest.raises(DiffError, match="the revision WORKTREE could not be built"):
+        run_diff(PROJECT, "HEAD", "WORKTREE", tmp_path)
+
+
+def test_the_diff_and_fem_changed_since_commands_exit_1_naming_the_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from demo.project import PROJECT
+    from typer.testing import CliRunner
+
+    from cadder.cli import make_app
+
+    _fails_to_build(monkeypatch, "OLD")
+    app = make_app(PROJECT)
+    for args in (["diff", "OLD", "--no-html", "--out", str(tmp_path)], ["fem", "--changed-since", "OLD"]):
+        result = CliRunner().invoke(app, args)
+        assert result.exit_code == 1, result.output
+        assert "the base revision OLD could not be built: ModuleNotFoundError" in result.output

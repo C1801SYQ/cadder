@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from pythonscad import cube, cylinder, export
 
 import cadder.fem.mesh
+from cadder import cad
+from cadder.cad import cube, cylinder, export
 from cadder.fem.mesh import (
     ATTEMPTS,
     GMSH,
@@ -25,7 +26,7 @@ from cadder.testing.plugin import needs_solvers
 from test_fem import H, L, W, beam_part, expected_tip
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 WIDTH, WALL_Y, PLATE = 20.0, 12.0, 4.0
 #: The radius and facet count of a tangent cove that gmsh fails on (one of each three it is
@@ -67,6 +68,7 @@ def test_collapsing_needles_keeps_the_shape(cove_stl, tmp_path):
 
 
 @needs_solvers
+@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="exact geometry has no needle triangles to collapse")
 def test_a_tangent_cove_gmsh_fails_on_is_meshed_after_collapsing_its_needles(cove_stl, tmp_path):
     mesh = mesh_stl(cove_stl.path, SizeField(2.0, 2.0), tmp_path, "coarse")
     assert mesh.mesher == GMSH_COLLAPSED  # plain gmsh fails on this STL with every setting

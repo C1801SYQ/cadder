@@ -14,13 +14,12 @@ the entrance. It needs no supports: the sloped sides are 30° from vertical.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pythonscad import cube, cylinder
-
+from cadder.cad import cube, cylinder
 from cadder.geometry import EPS, cos_deg
 from cadder.hardware.fasteners import metric
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 
 @dataclass(frozen=True)

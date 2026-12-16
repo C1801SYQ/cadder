@@ -208,6 +208,37 @@ def test_diff_between_revisions(tmp_path, monkeypatch):
     assert data["meshes"][changed[0]["meshB"]]
 
 
+def test_a_diff_against_a_base_that_cannot_be_built_is_an_error_message_not_a_traceback(tmp_path, monkeypatch):
+    """The Changes tab shows the error of the diff job: for a revision that does not build, the clear message."""
+    import shutil
+    import subprocess
+    import time
+
+    pytest.importorskip("manifold3d")
+    repo = tmp_path / "repo"
+    shutil.copytree(FIXTURE, repo, ignore=shutil.ignore_patterns("__pycache__", "build"))
+    slide = repo / "src/demo/slide.py"
+    good = slide.read_text()
+    slide.write_text("import a_module_that_is_not_installed  # noqa\n" + good)  # the committed revision is broken
+    run = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*run, "init", "-q"], check=True)
+    subprocess.run([*run, "add", "."], check=True)
+    subprocess.run([*run, "commit", "-qm", "broken"], check=True)
+    slide.write_text(good)
+    monkeypatch.syspath_prepend(str(repo / "src"))
+
+    app = create_app("demo.project:PROJECT", repo, static_dir=None, watch=False)
+    with TestClient(app) as studio:
+        studio.post("/api/diff", params={"a": "HEAD", "b": "WORKTREE"})
+        deadline = time.monotonic() + 300
+        while (status := studio.get("/api/diff").json())["state"] == "running":
+            assert time.monotonic() < deadline, status
+            time.sleep(0.5)
+    assert status["state"] == "error"
+    assert status["error"].startswith("the base revision HEAD could not be built: ")
+    assert "a_module_that_is_not_installed" in status["error"] and "Traceback" not in status["error"]
+
+
 def test_source_folders_skips_folders_that_only_older_revisions_have(tmp_path: Path) -> None:
     from cadder.studio.worker import source_folders
 

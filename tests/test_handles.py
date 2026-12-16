@@ -1,8 +1,8 @@
 """Handles: the helpers agree with plain transforms; compatibility and mating."""
 
 import pytest
-from pythonscad import cube, cylinder
 
+from cadder.cad import cube, cylinder
 from cadder.handles import (
     Handle,
     face_handle,
@@ -97,7 +97,7 @@ def test_screw_seated_in_a_hole_sits_flush():
     screw = SocketHeadScrew(3, 10)
     solid, _ = _mated(screw, "seat", _plate_with_hole().handle("hole"))
     low, high = bounding_box(solid)
-    assert low == pytest.approx([7.25, 7.25, -5])  # 10 mm shank from the top face at z = 5
+    assert low == pytest.approx([7.25, 7.25, -5], abs=0.01)  # 10 mm shank from the top face at z = 5
     assert high[2] == pytest.approx(5 + metric(3).head_height)
 
 

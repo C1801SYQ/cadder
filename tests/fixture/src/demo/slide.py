@@ -6,9 +6,8 @@ mirrored pair of tabs on its sides. The ``slide`` assembly grounds the rail and 
 along it (parameter ``position``).
 """
 
-from pythonscad import cube, cylinder
-
 from cadder.assembly import Assembly, AssemblyBuilder, Parameter, Slider
+from cadder.cad import cube, cylinder
 from cadder.handles import Handle, face_handle
 from cadder.hardware import SocketHeadScrew
 from cadder.part import PrintedPart, PurchasedPart
@@ -38,7 +37,7 @@ RAIL = PurchasedPart(
 
 
 def _sled() -> object:
-    holes = [cylinder(d=2.5, h=7, fn=16).translate([x, 5, 4]) for x in HOLE_X]
+    holes = [cylinder(d=2.5, h=7).translate([x, 5, 4]) for x in HOLE_X]
     return cube([20, 10, 10]) - holes
 
 
@@ -62,7 +61,7 @@ def cover(pitch: float = HOLE_X[1] - HOLE_X[0], name: str = "cover") -> PrintedP
     return _printed(
         name=name,
         description="The sled's cover",
-        builder=lambda: cube([20, 10, 2]) - [cylinder(d=3.4, h=4, fn=16).translate([x, 5, -1]) for x in xs],
+        builder=lambda: cube([20, 10, 2]) - [cylinder(d=3.4, h=4).translate([x, 5, -1]) for x in xs],
         handles={
             "holes_bottom": tuple(Handle(face_handle([x, 5, 0], (0, 0, -1)), "hole", 3, symmetric=True) for x in xs),
             "holes_top": tuple(Handle(face_handle([x, 5, 2], (0, 0, 1)), "hole", 3, symmetric=True) for x in xs),

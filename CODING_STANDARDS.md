@@ -17,7 +17,7 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   comments (center, color, modeled, leveling, aluminum, millimeter, catalog...).
 - PEP 8, enforced by `ruff format` and `ruff check` (config in `pyproject.toml`; line length 119).
 - No star imports (`from x import *`): import names explicitly
-  (`from pythonscad import cube, cylinder`). The one exception is a package `__init__`
+  (`from cadder.cad import cube, cylinder`). The one exception is a package `__init__`
   republishing another package's whole public API, marked `# noqa: F403` with the reason.
   Enforced by ruff (F403, F405).
 - Don't parenthesize a returned tuple that fits on one line: `return x, y`, not
@@ -125,11 +125,12 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - Use `collections.abc` for generic collection types over deprecated `typing` types.
 - Prefer structural typing (duck typing) such as `Protocol`s over strict inheritance,
   unless inheritance also serves other purposes beyond type adherence (such as code reuse).
-- `pythonscad` ships no type information: cadder ships a stub-only package (PEP 561),
-  `pythonscad-stubs` (`src/pythonscad-stubs/__init__.pyi`), which mypy finds wherever cadder is
-  installed, including the `Solid` type. `Solid` exists only in the stub, so import it under
-  `if TYPE_CHECKING:` (annotations are lazy in Python 3.14). Extend the stub, in cadder, when
-  using a new PythonSCAD function or method.
+- Geometry comes from `cadder.cad`, never from a geometry library (ruff's TID251 bans
+  `pythonscad`; the backend module `cadder.cad._pythonscad` is the one importer). `Solid` is
+  importable from `cadder.cad`; under `if TYPE_CHECKING:` it costs nothing (annotations are lazy
+  in Python 3.14). `pythonscad` ships no type information: cadder ships a stub-only package
+  (PEP 561), `pythonscad-stubs` (`src/pythonscad-stubs/__init__.pyi`), which mypy finds wherever
+  cadder is installed. Extend the stub, and `cadder.cad`, when using a new function or method.
 
 ## 4. Comments and docblocks
 
@@ -143,10 +144,11 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   confusing or counter-intuitive, but code should be self-documenting; a comment is a
   last resort.
 
-## 5. CAD conventions (PythonSCAD)
+## 5. CAD conventions
 
-A project's CAD is a Python package built on the [PythonSCAD](https://pythonscad.org)
-`pythonscad` module (OpenSCAD's geometry engine with a native Python API) and on cadder. The
+A project's CAD is a Python package built on cadder. Geometry comes from `cadder.cad` (OpenSCAD
+semantics on exact OpenCASCADE solids; geometry-backend RFC:
+[`docs/rfc/geometry-backend.md`](docs/rfc/geometry-backend.md)). The
 building blocks are in [`README.md`](README.md).
 
 - **Where code goes:** anything another CAD project could use as is (a helper, a part or
@@ -218,8 +220,19 @@ building blocks are in [`README.md`](README.md).
 - Each part module starts with a docstring: purpose, required hardware (with
   quantities), print settings (material, layer height, infill, orientation). A part defined as a
   `PrintedPart` names its print profile instead of repeating the settings.
-- Facet counts: pass `fn=` explicitly; use `cadder.geometry.FN` / `FN_HOLE` (64) for
-  printed geometry, lower counts only for hardware models.
+- Circles are exact: **don't pass `fn=`** (deprecated; the PythonSCAD backend adds its own facets).
+  The one exception is a regular polygon, `fn` up to 8: `cylinder(d=across_corners, h=t, fn=6)` is a
+  hex nut.
+- 3D booleans and hulls are computed on meshes; their exact B-rep is built only for STEP
+  export, the FreeCAD export and the FEM export. So a `cadder.cad.BooleanError`, which means
+  OpenCASCADE cannot compute a boolean, appears in `cadder step`, `cadder freecad` and
+  `cadder fem`, rarely in tests or renders (only for a solid whose mesh is not a closed surface):
+  run them after changing round geometry. The usual cause is surfaces that are tangent or
+  nearly coincide (a ball on the end of a rod of the same radius): make one a little larger
+  (0.001 mm) or move it.
+- `Solid.volume` is exact for a primitive or an extrusion and the mesh's (a few tenths of a
+  percent off on round shapes) for a boolean or hull; compare volumes with a tolerance (a sum of
+  volumes, such as a mass, steps by that much when a primitive is combined with something).
 - Prefer the method style for transforms (`cube(...).rotate(...).translate(...)`): it
   reads in the order the operations happen. Note that this is the reverse of the
   OpenSCAD nesting order.
@@ -276,6 +289,11 @@ slower has negative value; delete it.
 - Anything through a mock that replaces the code under test. Overriding a parameter
   set (e.g. `dataclasses.replace` on a params instance) is fine; faking the
   implementation is not.
+
+Measure with `cadder.testing`. For fit checks use `shared_volumes(solid, others)` or
+`collisions(assembly.solids())`, not `volume(a & b)` over your own pairs: a boolean of two solids
+is far slower than the helpers' intersection of their meshes. Keep a solid in a variable or
+fixture when several checks measure it: its mesh is extracted once per solid object.
 
 Run with `make test`. Assemblies are fit-check models: when a connection test fails
 because a model is too crude (a missing nut or bushing), fix the model.

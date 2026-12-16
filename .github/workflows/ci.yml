@@ -30,8 +30,14 @@ jobs:
       - run: make check
 
   test:
-    name: make test
+    name: make test (${{ matrix.backend }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [occt, pythonscad]  # pythonscad: deprecated, tested as long as it is shipped
+    env:
+      CADDER_BACKEND: ${{ matrix.backend }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

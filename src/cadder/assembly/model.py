@@ -18,7 +18,7 @@ from cadder.part import Part, plain
 from cadder.types import Matrix
 
 if TYPE_CHECKING:
-    from pythonscad import Solid
+    from cadder.cad import Solid
 
 IDENTITY: Matrix = handle([0, 0, 0])
 
