@@ -107,10 +107,10 @@ def test_a_support_of_many_nodes_is_checked_without_a_square_matrix_of_its_rows(
     count = 10_000
     points = rng.uniform(0, 50, (count, 3))
     points[:, 2] = 0  # a flat pad: it holds z, and a turn about it only in x and y
-    hold = Hold("pad", points, np.tile([0.0, 0.0, 1.0], (count, 1)))
+    pad_hold = Hold("pad", points, np.tile([0.0, 0.0, 1.0], (count, 1)))
     tracemalloc.start()
     try:
-        free, _, _ = null_motions([hold])
+        free, _, _ = null_motions([pad_hold])
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
