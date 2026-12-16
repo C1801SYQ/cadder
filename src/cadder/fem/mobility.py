@@ -127,7 +127,9 @@ def _direction(values: NDArray[np.float64]) -> NDArray[np.float64]:
 def _null_space(matrix: NDArray[np.float64], relative: bool = True) -> NDArray[np.float64]:
     """An orthonormal basis (columns) of the vectors ``matrix`` takes (nearly) to zero: below
     :data:`RANK_TOL` times its largest singular value, or times 1 if not ``relative``."""
-    _, values, vt = np.linalg.svd(matrix)
+    # A tall matrix (3 rows per held node, 6 columns) has a 6 x 6 right factor either way: the
+    # full SVD would build a rows x rows left one (tens of GB for a big support).
+    _, values, vt = np.linalg.svd(matrix, full_matrices=matrix.shape[0] < matrix.shape[1])
     largest = values[0] if relative and len(values) and values[0] > 0 else 1.0
     rank = int(np.sum(values > RANK_TOL * largest))
     basis: NDArray[np.float64] = vt[rank:].T
