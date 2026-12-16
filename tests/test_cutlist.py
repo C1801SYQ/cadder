@@ -7,9 +7,10 @@ import pytest
 from demo.project import FLOOR, LEG, PLATE, PROJECT
 from typer.testing import CliRunner
 
+from cadder import cad
 from cadder.assembly import Assembly, AssemblyBuilder, AssemblyModel
 from cadder.bom import COLUMNS, bom, bom_csv, bom_text
-from cadder.cad import cube, cylinder
+from cadder.cad import BACKEND, BooleanError, cube, cylinder, translate
 from cadder.cli import make_app
 from cadder.cutlist import cut_list, cut_list_csv, cut_list_text
 from cadder.hardware import AngleBar
@@ -144,3 +145,38 @@ def test_bom_command_prints_and_writes_files_only_when_asked(tmp_path: Path):
     )
     assert sorted(p.name for p in (tmp_path / "x").iterdir()) == ["stack.csv", "stack.txt"], both.output
     assert CliRunner().invoke(app, ["bom", "nope"]).exit_code != 0
+
+
+def _boolean_sheets() -> list[tuple[Part, tuple[float, float]]]:
+    """Sheets that are boolean results, with their true outlines: a round plate with holes, and a
+    plate with one corner rounded (a difference of a cube and a cylinder)."""
+    holed = cylinder(h=2, r=52) - [translate(cylinder(h=6, r=4, center=True), [x, 0, 1]) for x in (-30, 0, 30)]
+    corner = cube([104, 60, 2]) - translate(
+        cube([10, 10, 6]) - translate(cylinder(h=6, r=10), [10, 10, 0]), [0, 0, -2]
+    )
+    return [
+        (Part(name="p", description="", builder=lambda s=solid: s, kind=PartKind.SHEET), outline)
+        for solid, outline in ((holed, (104, 104)), (corner, (104, 60)))
+    ]
+
+
+@pytest.mark.skipif(BACKEND != "occt", reason="exact outlines need the OpenCASCADE backend")
+def test_a_sheet_that_is_a_boolean_result_is_measured_exactly_too():
+    for part, (length, width) in _boolean_sheets():
+        piece = part.cut_piece()
+        assert piece.length_mm == pytest.approx(length, abs=1e-9) and piece.width_mm == pytest.approx(width, abs=1e-9)
+
+
+def test_a_sheet_whose_exact_shape_cannot_be_built_is_measured_on_its_mesh(monkeypatch):
+    if BACKEND == "occt":
+        real = cad.Solid.exact
+
+        def refuse(self):
+            if self._make is not None:  # a boolean result: OpenCASCADE cannot do it
+                raise BooleanError("no")
+            return real(self)
+
+        monkeypatch.setattr(cad.Solid, "exact", refuse)
+    for part, (length, width) in _boolean_sheets():
+        piece = part.cut_piece()  # no error
+        assert piece.length_mm == pytest.approx(length, abs=0.05) and piece.width_mm == pytest.approx(width, abs=0.05)

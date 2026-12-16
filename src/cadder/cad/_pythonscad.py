@@ -56,6 +56,12 @@ def sphere(*args: Any, **kwargs: Any) -> Solid:
     return _faceted(_sphere, args, kwargs)
 
 
+def exact_size(solid: Solid) -> tuple[float, float, float]:
+    """The extent of the bounding box of ``solid``: the mesh's here (PythonSCAD has no exact solids)."""
+    x, y, z = solid.size
+    return x, y, z
+
+
 def export_step(root: StepNode, path: str) -> None:
     """STEP needs exact solids: the PythonSCAD backend only has meshes."""
     raise NotImplementedError("STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default")

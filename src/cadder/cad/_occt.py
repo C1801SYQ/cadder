@@ -1254,6 +1254,16 @@ def _svg_scale() -> float:
     return float(box.max.X) / 1000
 
 
+def exact_size(solid: Solid) -> tuple[float, float, float]:
+    """The extent of the bounding box of ``solid`` along x, y and z, exact also for a boolean result: its
+    B-rep is built for it (the cut list asks; ``Solid.size`` stays the mesh's, which is free). If
+    OpenCASCADE cannot build it, the mesh's extent: this never raises."""
+    try:
+        return solid.exact().size
+    except RuntimeError:  # BooleanError, or a surface that cannot be built
+        return solid.size
+
+
 def export_step(root: StepNode, path: str) -> None:
     """Write a tree of parts and assemblies as STEP (names, face colors, placements, shared shapes)."""
     from cadder.cad._occt_step import write_step
