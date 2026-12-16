@@ -1,6 +1,7 @@
 """A spec whose supports leave the part free to move (a mechanism) is reported before meshing."""
 
 import dataclasses
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -9,7 +10,7 @@ from demo.project import LIBRARY
 from beams import H, L, W, pinned_beam_spec
 from cadder.cad import cube, export
 from cadder.fem.applied import SpecError
-from cadder.fem.mobility import Hold, free_motions
+from cadder.fem.mobility import Hold, free_motions, null_motions
 from cadder.fem.runner import RunOptions, analyze
 from cadder.part import FemSpec, PrintedPart, Support
 from cadder.regions import Box
@@ -97,3 +98,21 @@ def test_a_turn_about_an_axis_away_from_every_hold_names_a_point_on_it():
     assert motions[1].startswith("turn about the axis along (0, 0, 1) through (")
     point = [float(c) for c in motions[1].split("through (")[1].rstrip(")").split(",")]
     assert point[1] == pytest.approx(10) and point[2] == pytest.approx(0)
+
+
+def test_a_support_of_many_nodes_is_checked_without_a_square_matrix_of_its_rows():
+    """The null space of a tall constraint matrix (3 rows per held node, 6 columns) needs only
+    its 6 x 6 right factor: a full SVD would build a rows x rows one (here 2.4 GB)."""
+    rng = np.random.default_rng(0)
+    count = 10_000
+    points = rng.uniform(0, 50, (count, 3))
+    points[:, 2] = 0  # a flat pad: it holds z, and a turn about it only in x and y
+    pad_hold = Hold("pad", points, np.tile([0.0, 0.0, 1.0], (count, 1)))
+    tracemalloc.start()
+    try:
+        free, _, _ = null_motions([pad_hold])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert free.shape == (6, 3)  # slides in x and y, turns about z
+    assert peak < 100e6

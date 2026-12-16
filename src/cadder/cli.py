@@ -145,13 +145,19 @@ def run_fem(
     return all(s in ("PASS", "MARGINAL") for s in statuses)
 
 
-def run_fem_batch(project: Project, stale: bool, changed_since: str | None) -> bool:
+def run_fem_batch(
+    project: Project, stale: bool, changed_since: str | None, out: Path | None = None, record: bool = True
+) -> bool:
     """Run the checks that are stale (and/or changed since a revision), one process each, all at once;
-    print their summaries. True if every one passes (or is marginal)."""
+    print their summaries. True if every one passes (or is marginal). Each check's result goes to
+    its own folder ``out/NAME`` (default: the project's FEM results folder); with ``record`` false
+    the verdicts file is left alone. Which checks are stale is always judged on the official results."""
     from cadder.fem import batch
     from cadder.fem.report import summaries
     from cadder.fem.summary import line
 
+    official = project.path("fem")
+    folder = out or official
     wanted: list[str] = []
     if stale:
         wanted += batch.stale_names(project)
@@ -169,10 +175,11 @@ def run_fem_batch(project: Project, stale: bool, changed_since: str | None) -> b
     if assemblies:  # judged from their members' fresh results
         from cadder.fem.runner import RunOptions
 
-        options = RunOptions(None, "auto", True, "", False, project.spec, None)
-        ok = run_fem(project, assemblies, project.path("fem"), options, record=True) and ok
+        reference = official if folder.resolve() != official.resolve() else None
+        options = RunOptions(None, "auto", True, "", False, project.spec, reference)
+        ok = run_fem(project, assemblies, folder, options, record=record) and ok
     rows = summaries(
-        wanted, project.material_parts(), project.bonded_checks(), project.path("fem"), project.spec, False, True
+        wanted, project.material_parts(), project.bonded_checks(), folder, project.spec, False, folder == official
     )
     typer.echo("\n".join(line(row) for row in rows))
     stopped = {row["name"] for row in rows if row.get("no_result") or row["stale"]}
@@ -225,10 +232,14 @@ def diff(
     from cadder.diff.assembly import format_assemblies
     from cadder.diff.compare import format_report, to_json
     from cadder.diff.report import write_report
-    from cadder.diff.run import run_diff
+    from cadder.diff.run import DiffError, run_diff
     from cadder.diff.source import format_source
 
-    result = run_diff(project, rev_a, rev_b, out)
+    try:
+        result = run_diff(project, rev_a, rev_b, out)
+    except DiffError as error:
+        typer.secho(f"cadder diff: {error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
     before, after, changes, assemblies, info = (
         result.before,
         result.after,
@@ -360,7 +371,8 @@ def _fem_command(
         typer.Option(
             "--stale",
             help="Check every part and bonded check with no result or an out-of-date one: one process each, "
-            "all at once, held back by the memory pool. Ends with their summaries.",
+            "all at once, held back by the memory pool. Ends with their summaries. With --out DIR, each "
+            "check's result goes to DIR/NAME (as for one part); with --no-record, no verdict is recorded.",
         ),
     ] = False,
     changed_since: Annotated[
@@ -424,14 +436,19 @@ def _fem_command(
 
     names = names or []
     batch = stale or changed_since is not None
-    if batch and (names or out is not None or no_record):
-        raise typer.BadParameter(
-            "--stale and --changed-since choose the checks themselves: no names, --out or --no-record"
-        )
+    if batch and names:
+        raise typer.BadParameter("--stale and --changed-since choose the checks themselves: no names")
     if not batch and not names:
         raise typer.BadParameter("name the checks to run, or use --stale or --changed-since REV")
     if batch:
-        if not run_fem_batch(project, stale, changed_since):
+        from cadder.diff.run import DiffError
+
+        try:
+            passed = run_fem_batch(project, stale, changed_since, out, record=not no_record)
+        except DiffError as error:  # --changed-since REV: REV could not be built
+            typer.secho(f"cadder fem: {error}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from error
+        if not passed:
             raise typer.Exit(1)
         return
     if quick and (viz or refine is not Refine.AUTO or bypass_quick_run or no_record):

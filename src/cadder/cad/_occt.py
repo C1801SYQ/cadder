@@ -33,8 +33,6 @@ from pathlib import Path
 from typing import Any, TypeIs
 
 import numpy as np
-from build123d import Color, Compound, Face, Shape, Shell, Wire
-from build123d import Solid as BSolid
 from numpy.typing import NDArray
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -58,6 +56,13 @@ from cadder.cad import _mesh
 from cadder.cad._errors import BooleanError
 from cadder.cad._mesh import MESH_TOLERANCE, SNAP_DECIMALS
 from cadder.cad._step import StepNode
+
+with warnings.catch_warnings():
+    # build123d imports lib3mf, whose ctypes structures use ``_pack_``: Python 3.14 warns once per
+    # structure, hiding real warnings. Only that warning, only while build123d is imported.
+    warnings.filterwarnings("ignore", message=".*'_pack_'.*", category=DeprecationWarning, module=r"lib3mf(\.|$)")
+    from build123d import Color, Compound, Face, Shape, Shell, Wire
+    from build123d import Solid as BSolid
 
 #: Angular tolerance (radians) of the same: about the angle between neighboring facets of a circle
 MESH_ANGLE = float(os.environ.get("CADDER_MESH_ANGLE", "0.2"))
@@ -425,6 +430,28 @@ class Solid:
         if self._make is not None:
             return self.body().volume
         return float(self.shape.volume)
+
+    def _extent(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """The lowest and highest corner of the bounding box: exact for a leaf (its B-rep's own
+        extent, not the tessellation's), of the mesh for a composite."""
+        if self._make is not None:
+            points = np.asarray(self.body().arrays()[0], dtype=float).reshape(-1, 3)
+            return points.min(axis=0), points.max(axis=0)
+        box = self.shape.bounding_box()
+        return np.array([box.min.X, box.min.Y, box.min.Z]), np.array([box.max.X, box.max.Y, box.max.Z])
+
+    @property
+    def size(self) -> tuple[float, float, float]:
+        """The extent of the bounding box along x, y and z (PythonSCAD's ``.size``)."""
+        low, high = self._extent()
+        x, y, z = (float(v) for v in high - low)
+        return x, y, z
+
+    @property
+    def position(self) -> tuple[float, float, float]:
+        """The lowest corner of the bounding box (PythonSCAD's ``.position``)."""
+        x, y, z = (float(v) for v in self._extent()[0])
+        return x, y, z
 
     def __repr__(self) -> str:
         if self._make is not None:

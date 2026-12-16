@@ -109,4 +109,36 @@ def test_the_options_of_a_batch_are_checked():
     runner, app = CliRunner(), make_app(PROJECT)
     assert runner.invoke(app, ["fem"]).exit_code != 0
     assert runner.invoke(app, ["fem", "block", "--stale"]).exit_code != 0
-    assert runner.invoke(app, ["fem", "--stale", "--no-record"]).exit_code != 0
+
+
+def test_a_batch_takes_no_names_but_combines_with_out_and_no_record(project, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(cli, "run_fem_batch", lambda *args, **kwargs: calls.append((args, kwargs)) or True)
+    runner, app = CliRunner(), make_app(dataclasses.replace(PROJECT, root=tmp_path))
+    assert runner.invoke(app, ["fem", "block", "--stale"]).exit_code != 0
+    result = runner.invoke(app, ["fem", "--stale", "--no-record", "--out", str(tmp_path / "scratch")])
+    assert result.exit_code == 0, result.output
+    ((args, kwargs),) = calls
+    assert args[3] == tmp_path / "scratch" and kwargs == {"record": False}
+
+
+def test_a_batch_with_out_runs_each_check_with_it_and_summarizes_that_folder(project, monkeypatch, tmp_path, capsys):
+    argv = ["cadder", "fem", "--stale", "--no-record", "--out", str(tmp_path / "scratch")]
+    seen = []
+    real = batch.child_command
+
+    def fake(_argv, name):
+        seen.append(name)
+        # a check run with --out writes scratch/NAME/result.json and records nothing
+        folder = tmp_path / "scratch" / name
+        folder.mkdir(parents=True)
+        (folder / "result.json").write_text('{"verdict": "PASS", "governing": "x", "spec": ""}')
+        assert real(argv, name)[-3:] == ["--no-record", "--out", str(tmp_path / "scratch")]
+        return [sys.executable, "-c", "pass"]
+
+    monkeypatch.setattr(batch, "child_command", fake)
+    monkeypatch.setattr(batch, "stale_names", lambda _project: ["block"])
+    monkeypatch.setattr(sys, "argv", argv)
+    assert cli.run_fem_batch(project, True, None, tmp_path / "scratch", record=False)
+    assert seen == ["block"] and not project.verdicts.exists()
+    assert "block" in capsys.readouterr().out

@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from cadder.assembly import Assembly, AssemblyBuilder, AssemblyModel
 from cadder.bom import COLUMNS, bom, bom_csv, bom_text
-from cadder.cad import cube
+from cadder.cad import cube, cylinder
 from cadder.cli import make_app
 from cadder.cutlist import cut_list, cut_list_csv, cut_list_text
 from cadder.hardware import AngleBar
@@ -40,6 +40,13 @@ def test_cut_and_sheet_parts_are_measured_on_their_output_geometry():
     assert PLATE.cut_piece() == CutPiece("Sheet 2 mm", "steel", 40, 20)
     with pytest.raises(ValueError, match="not cut"):
         FLOOR.cut_piece()
+
+
+def test_a_round_sheet_is_measured_on_its_exact_outline_not_its_tessellation():
+    disc = Part(name="disc", description="", builder=lambda: cylinder(h=2, r=52), kind=PartKind.SHEET)
+    piece = disc.cut_piece()
+    assert piece.stock == "Sheet 2 mm"
+    assert piece.length_mm == pytest.approx(104, abs=1e-9) and piece.width_mm == pytest.approx(104, abs=1e-9)
 
 
 def test_cut_list_groups_the_assembly_s_cut_parts_by_stock():
