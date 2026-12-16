@@ -16,6 +16,8 @@ import manifold3d
 import numpy as np
 from numpy.typing import NDArray
 
+from cadder.cad._mesh import component_labels
+
 if TYPE_CHECKING:
     from cadder.cad import Solid
     from cadder.part import Part
@@ -110,16 +112,7 @@ def shell_count(solid: Solid) -> int:
     1 for an ordinary one-piece part; more if it has loose pieces or enclosed voids.
     """
     mesh = _mesh(solid)
-    # every vertex points at a lower one of its surface, until all point at its lowest
-    lowest = np.arange(len(mesh.points))
-    while True:
-        joined = lowest.copy()
-        roots = lowest[mesh.triangles]
-        np.minimum.at(joined, roots, roots.min(axis=1, keepdims=True))
-        joined = joined[joined]
-        if np.array_equal(joined, lowest):
-            return len(np.unique(lowest[mesh.triangles]))
-        lowest = joined
+    return len(np.unique(component_labels(mesh.triangles, len(mesh.points))[mesh.triangles]))
 
 
 def _shared(a: _Mesh, b: _Mesh) -> float:
