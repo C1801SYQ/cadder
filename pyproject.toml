@@ -120,6 +120,7 @@ extend_exclude = ["freecad-addon", "src/cadder/freecad/cadder_fcstd_build\\.py"]
 [tool.deptry.per_rule_ignores]
 # gmsh: run as a subprocess (``python -c "import gmsh"``, cadder.tools.gmsh_command); pytetwild: its
 # compiled extension is loaded by path (cadder.fem.tetwild), as its package imports PyVista
-DEP002 = ["gmsh", "pytetwild"]
+# build123d: imported lazily through importlib (cadder.cad._b3d); deptry skips its TYPE_CHECKING imports
+DEP002 = ["build123d", "gmsh", "pytetwild"]
 # cadder.testing is a pytest plugin: pytest imports it, so pytest is there whenever it runs
 DEP004 = ["pytest"]
