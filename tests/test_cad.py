@@ -68,3 +68,11 @@ def test_the_occt_backend_is_selectable() -> None:
 
 def test_the_backend_follows_the_environment() -> None:
     assert os.environ.get("CADDER_BACKEND", "occt") == cad.BACKEND
+
+
+def test_a_solid_has_the_size_and_position_of_its_bounding_box() -> None:
+    disc = cad.cylinder(h=2, r=52)
+    assert disc.size == pytest.approx((104, 104, 2), abs=1e-9)  # exact: not the facets' extent
+    assert disc.position == pytest.approx((-52, -52, 0), abs=1e-9)
+    moved = cad.translate(cad.cube([1, 2, 3]) - cad.translate(cad.cube(1), [0, 0, 2]), [10, 0, 5])
+    assert moved.size == pytest.approx((1, 2, 3)) and moved.position == pytest.approx((10, 0, 5))
