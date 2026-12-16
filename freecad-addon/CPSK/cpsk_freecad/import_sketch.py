@@ -175,7 +175,7 @@ def _is_freecad_unit(name: str) -> bool:
 
     try:
         Units.Quantity(name)
-    except Exception:  # noqa: BLE001: FreeCAD raises its own error types
+    except Exception:  # FreeCAD raises its own error types
         return False
     return True
 
