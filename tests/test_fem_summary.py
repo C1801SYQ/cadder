@@ -1,6 +1,7 @@
 """The short form of a FEM result: summary, ``cadder fem-summary``, and what ``cadder fem`` prints."""
 
 import json
+import sys
 from pathlib import Path
 
 import demo
@@ -109,6 +110,26 @@ def test_cli_prints_a_line_per_check_and_json(tmp_path):
     assert runner.invoke(app, ["fem-summary", names[0], "--stale"]).exit_code != 0
 
 
+def test_the_default_log_flushes_each_line_so_a_redirected_run_shows_its_progress(monkeypatch):
+    import inspect
+
+    class Out:
+        def __init__(self) -> None:
+            self.text, self.flushed = "", 0
+
+        def write(self, text: str) -> int:
+            self.text += text
+            return len(text)
+
+        def flush(self) -> None:
+            self.flushed += 1
+
+    out = Out()
+    monkeypatch.setattr(sys, "stdout", out)
+    inspect.signature(run_checks).parameters["log"].default("progress")
+    assert out.text == "progress\n" and out.flushed >= 1
+
+
 def test_options_default_to_an_official_run():
     assert RunOptions().reference is None
 
@@ -120,13 +141,14 @@ def test_a_run_prints_its_summary_and_keeps_the_solver_log_in_run_log(tmp_path, 
     printed: list[str] = []
     args = (PROJECT.material_parts(), ["glued_stack"], tmp_path, None, options, printed.append)
     run_checks(*args, bonded=PROJECT.bonded_checks(), verbose=False)
-    assert len(printed) == 1 and printed[0].startswith("glued_stack  PASS  fresh")
+    assert len(printed) == 2 and printed[0].startswith("glued_stack  PASS  fresh")
+    assert printed[1].startswith("glued_stack: ended after ")
     log = (tmp_path / "glued_stack" / "run.log").read_text()
     assert "mesh:" in log and "mesh:" not in printed[0]
     data = json.loads((tmp_path / "glued_stack" / "result.json").read_text())
     assert data["summary"]["verdict"] == "PASS"
     printed.clear()
     run_checks(*args, bonded=PROJECT.bonded_checks(), verbose=True)
-    assert any("mesh:" in p for p in printed) and printed[-1].startswith("glued_stack  PASS")
+    assert any("mesh:" in p for p in printed) and printed[-2].startswith("glued_stack  PASS")
     (row,) = summaries(["glued_stack"], {}, PROJECT.bonded_checks(), tmp_path, PROJECT.spec, True)
     assert row["stale"] == [], row  # the geometry hash of a bonded result matches the current one

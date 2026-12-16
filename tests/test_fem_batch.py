@@ -2,6 +2,8 @@
 
 import dataclasses
 import sys
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -142,3 +144,57 @@ def test_a_batch_with_out_runs_each_check_with_it_and_summarizes_that_folder(pro
     assert cli.run_fem_batch(project, True, None, tmp_path / "scratch", record=False)
     assert seen == ["block"] and not project.verdicts.exists()
     assert "block" in capsys.readouterr().out
+
+
+def test_a_check_killed_by_a_signal_is_reported_with_the_signal_and_the_memory_hint(
+    project, monkeypatch, tmp_path, capsys
+):
+    argv = ["cadder", "fem", "--stale"]
+    commands = {
+        "block": [sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"],
+        "glued_stack": [sys.executable, "-c", "pass"],
+    }
+    monkeypatch.setattr(batch, "child_command", lambda _argv, name: commands[name])
+    monkeypatch.setattr(batch, "stale_names", lambda _project: list(commands))
+    monkeypatch.setattr(sys, "argv", argv)
+    assert not cli.run_fem_batch(project, True, None, tmp_path / "scratch", record=False)
+    output = capsys.readouterr().out
+    assert "block: KILLED by SIGKILL after" in output
+    assert "ran out of memory" in output and "glued_stack: finished after" in output
+
+
+def test_the_end_line_names_the_signal_and_the_pool_lease():
+    assert batch.killed_by(-9) == batch.killed_by(137) and batch.killed_by(1) is None and batch.killed_by(0) is None
+    assert "KILLED by SIGSEGV" in batch.end_line("a", -11, 3.0, None)
+    assert "leased it 24 GB" in batch.end_line("a", -9, 3700.0, 24.0) and "1h01m" in batch.end_line("a", -9, 3700, 1)
+    assert batch.end_line("a", 1, 5.0, None) == "a: failed (exit 1) after 5s"
+
+
+def test_progress_is_said_while_the_checks_run_and_their_logs_fill_as_written(tmp_path, monkeypatch):
+    # the child prints, then waits until the log shows it: with buffered output it would only end by its timeout
+    child = (
+        "import sys, time; from pathlib import Path\n"
+        "print('first line')\n"
+        "end = time.monotonic() + 15\n"
+        "while not Path(sys.argv[1]).exists() and time.monotonic() < end: time.sleep(0.05)\n"
+        "sys.exit(0 if Path(sys.argv[1]).exists() else 3)\n"
+    )
+    go = tmp_path / "go"
+    monkeypatch.setattr(batch, "child_command", lambda _argv, name: [sys.executable, "-c", child, str(go)])
+    monkeypatch.setattr(batch, "POLL_S", 0.01)
+    said: list[str] = []
+
+    def say(line: str) -> None:
+        said.append(line)
+        if line.startswith("a: started"):
+            threading.Thread(target=release, daemon=True).start()
+
+    def release() -> None:  # someone watching the log as it grows
+        for _ in range(200):
+            if "first line" in (tmp_path / "a.log").read_text():
+                go.write_text("x")
+                return
+            time.sleep(0.05)
+
+    assert batch.run_all(["a"], ["cadder", "fem"], tmp_path, say) == {"a": 0}
+    assert said[0].startswith("a: started") and said[-1].startswith("a: finished after")

@@ -60,7 +60,7 @@ from cadder.fem.mesh import (
 from cadder.fem.mobility import mechanism
 from cadder.fem.solve import Forces, Solved, solve_cases
 from cadder.fem.stl import COLLAPSE_TOL, CleanStl, clean_stl, place_stl
-from cadder.fem.summary import block, summary_of
+from cadder.fem.summary import block, elapsed_text, summary_of
 from cadder.fem.viz import node_utilization, render, write_case_data
 from cadder.part import FemSpec, MaterialPart
 from cadder.regions import Cylinder, Region
@@ -1117,7 +1117,7 @@ def run_checks(
     out_dir: Path,
     verdicts: Path | None,
     options: RunOptions = RunOptions(),
-    log: Callable[[str], None] = print,
+    log: Callable[[str], None] = lambda text: print(text, flush=True),
     record: bool = True,
     bonded: Mapping[str, BondedCheck] | None = None,
     verbose: bool = True,
@@ -1158,6 +1158,7 @@ def run_checks(
 
         folder = out_dir / name
         note(f"{name}:")
+        began = time.monotonic()
         target: MaterialPart | BondedCheck = bonded[name] if name in bonded else parts[name]
         try:
             result = analyze(target, out_dir, options, note)
@@ -1178,6 +1179,7 @@ def run_checks(
             (folder / RUN_LOG).write_text("\n".join(lines) + "\n")
             results.append(result)
             log(_ended(result, folder, options))
+            log(f"{name}: ended after {elapsed_text(time.monotonic() - began)}")
             continue
         (folder / "report.md").write_text(markdown(result))
         if verdicts is not None and record:
@@ -1185,6 +1187,7 @@ def run_checks(
         results.append(result)
         (folder / RUN_LOG).write_text("\n".join(lines) + "\n")
         log(_ended(result, folder, options))
+        log(f"{name}: ended after {elapsed_text(time.monotonic() - began)}")
     return results
 
 
