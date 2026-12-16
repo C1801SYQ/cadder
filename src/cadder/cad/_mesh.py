@@ -149,11 +149,64 @@ def without_skins(solid: Any, tolerance: float) -> Any:
     """
     if solid.is_empty():
         return solid
-    pieces = solid.decompose()
-    kept = [piece for piece in pieces if 2 * abs(piece.volume()) > tolerance * piece.surface_area()]
-    if len(kept) == len(pieces):
+    mesh = solid.to_mesh64()
+    triangles = np.asarray(mesh.tri_verts).astype(np.int64).reshape(-1, 3)
+    points = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3]
+    skin = _skin_triangles(triangles, points, tolerance)
+    if not skin.any():
         return solid
-    return manifold3d.Manifold.compose(kept) if kept else manifold3d.Manifold()
+    if skin.all():
+        return manifold3d.Manifold()
+    return _without_triangles(mesh, triangles, points, skin)
+
+
+def component_labels(triangles: NDArray[Any], vertex_count: int) -> NDArray[np.intp]:
+    """For every vertex, the lowest index of a vertex of its connected piece of the surface."""
+    lowest = np.arange(vertex_count)
+    while True:  # every vertex points at a lower one of its piece, until all point at its lowest
+        joined = lowest.copy()
+        roots = lowest[triangles]
+        np.minimum.at(joined, roots, roots.min(axis=1, keepdims=True))
+        joined = joined[joined]
+        if np.array_equal(joined, lowest):
+            return lowest
+        lowest = joined
+
+
+def _skin_triangles(
+    triangles: NDArray[np.int64], points: NDArray[np.float64], tolerance: float
+) -> NDArray[np.bool_]:
+    """Which triangles belong to a piece of the surface that is a skin (see :func:`without_skins`).
+
+    Pieces, volumes and areas come from the triangles in a few array operations: splitting a big
+    result (an assembly's hundreds of solids) into manifolds takes seconds.
+    """
+    labels = component_labels(triangles, len(points))[triangles[:, 0]]
+    a, b, c = np.moveaxis(points[triangles] - points[labels][:, None, :], 1, 0)  # from the piece's lowest vertex
+    volumes = np.bincount(labels, np.einsum("ij,ij->i", a, np.cross(b, c)) / 6, minlength=len(points))
+    areas = np.bincount(labels, np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2, minlength=len(points))
+    return np.asarray(2 * np.abs(volumes[labels]) <= tolerance * areas[labels])
+
+
+def _without_triangles(
+    mesh: Any, triangles: NDArray[np.int64], points: NDArray[np.float64], drop: NDArray[np.bool_]
+) -> Any:
+    """The manifold of ``mesh`` without the triangles marked in ``drop`` (whole pieces), with the
+    original ids (the colors) of what is left."""
+    keep = ~drop
+    used, kept = np.unique(triangles[keep], return_inverse=True)
+    before = np.concatenate([[0], np.cumsum(keep)])  # kept triangles before each triangle
+    runs = np.asarray(mesh.run_index).astype(np.int64) // 3
+    rebuilt = manifold3d.Mesh64(
+        vert_properties=np.ascontiguousarray(points[used]),
+        tri_verts=np.ascontiguousarray(kept.reshape(-1, 3), dtype=np.uint64),
+        run_index=np.ascontiguousarray(3 * before[runs], dtype=np.uint64),
+        run_original_id=np.asarray(mesh.run_original_id, dtype=np.uint32),
+    )
+    solid = manifold3d.Manifold(rebuilt)
+    if solid.status() != manifold3d.Error.NoError:
+        raise BooleanError(f"the solid without its skins is not a closed surface ({solid.status().name})")
+    return solid
 
 
 def transformed(body: Body, matrix: NDArray[np.float64]) -> Body:

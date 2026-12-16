@@ -103,6 +103,43 @@ def test_without_skins_drops_a_thin_cavity() -> None:
     assert _mesh.without_skins(hollow, 0.01).volume() == pytest.approx(1000, rel=1e-4)
 
 
+class _NoDecompose:
+    """A manifold that fails if it is split into pieces (everything else is the manifold's own)."""
+
+    def __init__(self, solid: manifold3d.Manifold) -> None:
+        self._solid = solid
+
+    def __getattr__(self, name: str) -> object:
+        if name == "decompose":
+            raise AssertionError("the pieces of a solid are found on its triangles, not by splitting it")
+        return getattr(self._solid, name)
+
+
+def test_without_skins_does_not_split_the_solid_into_manifolds() -> None:
+    """Splitting a big union into pieces took seconds; the pieces are told apart on the triangles."""
+    cubes = [manifold3d.Manifold.cube([2, 2, 2]).translate([5 * i, 0, 0]) for i in range(40)]
+    skin = manifold3d.Manifold.cube([1, 1, 0.001]).translate([0, 50, 0])
+    clean = manifold3d.Manifold.compose(cubes)
+    unchanged = _NoDecompose(clean)
+    assert _mesh.without_skins(unchanged, 0.01) is unchanged  # handed back as it was
+    skinned = _mesh.without_skins(_NoDecompose(manifold3d.Manifold.compose([*cubes, skin])), 0.01)
+    assert skinned.volume() == pytest.approx(40 * 8)
+    assert len(skinned.decompose()) == 40
+
+
+def test_without_skins_keeps_the_colors_of_what_is_left() -> None:
+    red = box(2, colors=(RED,) * 12)
+    blue = box(2, at=10, colors=(BLUE,) * 12)
+    skin = manifold3d.Manifold.cube([1, 1, 0.001]).translate([0, 50, 0])
+    together = manifold3d.Manifold.compose([red.solid, blue.solid, skin])
+    cleaned = _mesh.without_skins(together, 0.01)
+    mesh = cleaned.to_mesh64()
+    colors = {**red.colors, **blue.colors}
+    found = {colors[original] for original in np.asarray(mesh.run_original_id).tolist() if original in colors}
+    assert found == {RED, BLUE}
+    assert cleaned.volume() == pytest.approx(16)
+
+
 def test_a_hull_is_the_convex_hull_of_the_vertices() -> None:
     hulled = _mesh.hull([box(1), box(1, at=4)])
     assert hulled.volume == pytest.approx(5)  # a 5 x 1 x 1 bar
