@@ -44,6 +44,37 @@ workflow (Actions, on demand).
 - `cadder diff` shows what changed between revisions; changes you didn't intend show up there.
 - **FEM check** for structural parts (§3).
 
+### Design for making
+
+A part that isn't there costs nothing to make, so before adding one, and in this order:
+
+1. **Leave it out** if something beside it can do its job.
+2. **Buy it** rather than make it, or make it from a bought part with one cut or hole. Check that the
+   size is sold: a hardware class draws any size.
+3. **Use the simplest process** the project's owner has or can order cheaply: a block machined from
+   solid is the last resort.
+4. **Use stock sizes,** and few of them: an odd thickness has to be milled.
+5. **Make parts identical** where nothing is lost: one symmetric part instead of a left and a right one,
+   one part instead of two that nearly match.
+6. **Use few kinds of fasteners,** in standard lengths.
+
+Safety, strength and the project's requirements come first. What is cheap depends on the owner, so
+a project says it in a **design brief** (`docs/design-brief.md`, registered as `Project.notes["design"]`):
+how many are made, the tools at hand, what can be ordered, the sources, and the priorities.
+
+### Design review
+
+The **`cadder:design-reviewer`** sub-agent looks at a design with these principles and the brief,
+and returns at most five ranked suggestions (C16). It is advice, not a gate.
+
+- **When:** on a proposed design (a new mechanism or group of parts) **before it is modelled and
+  FEM-checked**, when a change is cheap; and on the whole assembly at a milestone, at the latest
+  before parts are made or ordered. Not after every change.
+- **Then:** check its claims, and bring the ones worth it to the project's owner with a
+  recommendation. Don't apply them unasked: a changed part needs its FEM check again.
+- **Record a rejected suggestion** and its reason in the project's decision log, so the next review
+  doesn't raise it again.
+
 ## 3. FEM checks
 
 Structural printed parts are checked by FEM against their planned loads and allowed deflections

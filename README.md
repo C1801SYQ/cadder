@@ -15,7 +15,7 @@ Projects using it: [plotzker](https://github.com/shevron/plotzker), a DIY pen pl
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | The working process: hand-over checklist, FEM checks, measuring, docs |
 | [`CLAUDE.md`](CLAUDE.md) | Instructions for AI agents working on cadder |
 | [`docs/`](docs) | Guides, RFCs and the [decision log](docs/decisions.md) |
-| [`claude/`](claude) | cadder's Claude Code plugin: the `fem-analyst` sub-agent and the `cadder-project` skill |
+| [`claude/`](claude) | cadder's Claude Code plugin: the `fem-analyst` and `design-reviewer` sub-agents and the `cadder-project` skill |
 
 ## Starting a project
 
@@ -152,7 +152,8 @@ default: `/Applications/FreeCAD.app/Contents/Resources/bin`); `PYTHONSCAD` to th
 
 This repository is a Claude Code plugin marketplace (`.claude-plugin/marketplace.json`) with one
 plugin, `cadder` (`claude/`): the **`cadder:fem-analyst`** sub-agent, an independent FEM check
-of one or several parts (C6), and the **`cadder-project`** skill, a guide for agents working in any cadder
+of one or several parts (C6), the **`cadder:design-reviewer`** sub-agent, an advisory review for
+simpler and cheaper designs (C16), and the **`cadder-project`** skill, a guide for agents working in any cadder
 project. A project enables it in its committed `.claude/settings.json` (`cadder init` writes it):
 
 ```json
@@ -163,8 +164,8 @@ project. A project enables it in its committed `.claude/settings.json` (`cadder 
 ```
 
 Each user installs it once (`claude plugin install cadder@cadder --scope project`). The plugin
-stays generic: a project's own FEM modeling notes reach the agent through `Project.notes`
-(`cadder part NAME --json`). To develop the plugin, use your checkout as the marketplace, so
+stays generic: a project's own FEM modeling notes and design brief reach the agents through
+`Project.notes` (`cadder part NAME --json`). To develop the plugin, use your checkout as the marketplace, so
 edits load in place at the next session (or `/reload-plugins`): put
 `{"extraKnownMarketplaces": {"cadder": {"source": {"source": "directory", "path": "/absolute/path/to/cadder"}}}}`
 in the project's `.claude/settings.local.json`. `claude plugin validate .` checks it.
