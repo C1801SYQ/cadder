@@ -140,6 +140,16 @@ def test_without_skins_keeps_the_colors_of_what_is_left() -> None:
     assert cleaned.volume() == pytest.approx(16)
 
 
+def test_a_plain_mesh_is_made_without_the_per_triangle_colors() -> None:
+    """A color per triangle is a list of tens of thousands of entries; volumes and bounds do not need it."""
+    body = _mesh.boolean(_mesh.UNION, [box(2, colors=(RED,) * 12), box(2, at=1)], 0.01)
+    points, faces = _occt.Solid._composite(body, (), lambda built: built[0]).mesh()
+    assert len(faces) == len(body.geometry()[1]) and len(points) == len(body.geometry()[0])
+    assert body._triangle_colors is None
+    assert len(body.arrays()[2]) == len(faces)
+    assert {color for color in body.arrays()[2] if color} == {RED}
+
+
 def test_a_hull_is_the_convex_hull_of_the_vertices() -> None:
     hulled = _mesh.hull([box(1), box(1, at=4)])
     assert hulled.volume == pytest.approx(5)  # a 5 x 1 x 1 bar

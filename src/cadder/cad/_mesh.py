@@ -33,20 +33,28 @@ INTERSECTION = manifold3d.OpType.Intersect
 class Body:
     """A closed triangle mesh and the colors of the runs it was made of (by original id)."""
 
-    __slots__ = ("_arrays", "colors", "solid")
+    __slots__ = ("_geometry", "_triangle_colors", "colors", "solid")
 
     def __init__(self, solid: Any, colors: dict[int, RGBA]) -> None:
         self.solid = solid  #: a ``manifold3d.Manifold``
         self.colors = colors
-        self._arrays: tuple[NDArray[np.float64], NDArray[np.int64], list[RGBA | None]] | None = None
+        self._geometry: tuple[NDArray[np.float64], NDArray[np.int64]] | None = None
+        self._triangle_colors: list[RGBA | None] | None = None
 
-    def arrays(self) -> tuple[NDArray[np.float64], NDArray[np.int64], list[RGBA | None]]:
-        """Vertices, triangles and each triangle's color (``None``: uncolored)."""
-        if self._arrays is None:
+    def geometry(self) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
+        """Vertices and triangles."""
+        if self._geometry is None:
             mesh = self.solid.to_mesh64()
             triangles = np.asarray(mesh.tri_verts).astype(np.int64).reshape(-1, 3)
             points = np.asarray(mesh.vert_properties, dtype=np.float64)
-            points = points[:, :3] if len(triangles) else np.zeros((0, 3))
+            self._geometry = (points[:, :3] if len(triangles) else np.zeros((0, 3)), triangles)
+        return self._geometry
+
+    def arrays(self) -> tuple[NDArray[np.float64], NDArray[np.int64], list[RGBA | None]]:
+        """Vertices, triangles and each triangle's color (``None``: uncolored)."""
+        points, triangles = self.geometry()
+        if self._triangle_colors is None:  # a list of tens of thousands of entries: not made unless asked for
+            mesh = self.solid.to_mesh64()
             colors: list[RGBA | None] = [None] * len(triangles)
             ends = np.asarray(mesh.run_index).astype(np.int64) // 3
             for number, original in enumerate(np.asarray(mesh.run_original_id).tolist()):
@@ -54,8 +62,8 @@ class Body:
                 if rgba is not None:
                     start, stop = ends[number], ends[number + 1]
                     colors[start:stop] = [rgba] * int(stop - start)
-            self._arrays = (points, triangles, colors)
-        return self._arrays
+            self._triangle_colors = colors
+        return points, triangles, self._triangle_colors
 
     @property
     def volume(self) -> float:
@@ -82,7 +90,8 @@ def from_triangles(points: NDArray[np.float64], triangles: NDArray[np.int64], co
     if solid.status() != manifold3d.Error.NoError:
         raise BooleanError(f"the mesh of a solid is not a closed surface ({solid.status().name})")
     body = Body(solid, {first + k: rgba for k, rgba in enumerate(groups) if rgba is not None})
-    body._arrays = (points, triangles, list(colors))  # as given: manifold3d reorders, and meshers care
+    body._geometry = (points, triangles)  # as given: manifold3d reorders, and meshers care
+    body._triangle_colors = list(colors)
     return body
 
 
@@ -173,9 +182,7 @@ def component_labels(triangles: NDArray[Any], vertex_count: int) -> NDArray[np.i
         lowest = joined
 
 
-def _skin_triangles(
-    triangles: NDArray[np.int64], points: NDArray[np.float64], tolerance: float
-) -> NDArray[np.bool_]:
+def _skin_triangles(triangles: NDArray[np.int64], points: NDArray[np.float64], tolerance: float) -> NDArray[np.bool_]:
     """Which triangles belong to a piece of the surface that is a skin (see :func:`without_skins`).
 
     Pieces, volumes and areas come from the triangles in a few array operations: splitting a big
@@ -227,5 +234,5 @@ def painted(body: Body, rgba: RGBA) -> Body:
 
 def hull(bodies: Sequence[Body]) -> Body:
     """The convex hull of the bodies' vertices (uncolored)."""
-    points = np.vstack([body.arrays()[0] for body in bodies])
+    points = np.vstack([body.geometry()[0] for body in bodies])
     return Body(manifold3d.Manifold.hull_points(points).as_original(), {})

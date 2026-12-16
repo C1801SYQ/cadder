@@ -406,9 +406,10 @@ class Solid:
         """
         if self.flat:
             return _outlines(self.shape)
-        points, triangles, colors = self.body().arrays()
         if not color:
+            points, triangles = self.body().geometry()
             return points.tolist(), triangles.tolist()
+        points, triangles, colors = self.body().arrays()
         palette: list[list[float]] = []
         face_colors: list[int] = []
         if any(rgba is not None for rgba in colors):
@@ -432,7 +433,7 @@ class Solid:
         """The lowest and highest corner of the bounding box: exact for a leaf (its B-rep's own
         extent, not the tessellation's), of the mesh for a composite."""
         if self._make is not None:
-            points = np.asarray(self.body().arrays()[0], dtype=float).reshape(-1, 3)
+            points = np.asarray(self.body().geometry()[0], dtype=float).reshape(-1, 3)
             return points.min(axis=0), points.max(axis=0)
         box = self.shape.bounding_box()
         return np.array([box.min.X, box.min.Y, box.min.Z]), np.array([box.max.X, box.max.Y, box.max.Z])
@@ -452,7 +453,7 @@ class Solid:
 
     def __repr__(self) -> str:
         if self._make is not None:
-            return f"<occt solid, a mesh of {len(self.body().arrays()[1])} triangles>"
+            return f"<occt solid, a mesh of {len(self.body().geometry()[1])} triangles>"
         kind = "sketch" if self.flat else "solid"
         return f"<occt {kind} with {len(self.shape.faces())} faces>"
 
