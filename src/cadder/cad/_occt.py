@@ -33,8 +33,6 @@ from pathlib import Path
 from typing import Any, TypeIs
 
 import numpy as np
-from build123d import Color, Compound, Face, Shape, Shell, Wire
-from build123d import Solid as BSolid
 from numpy.typing import NDArray
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -58,6 +56,13 @@ from cadder.cad import _mesh
 from cadder.cad._errors import BooleanError
 from cadder.cad._mesh import MESH_TOLERANCE, SNAP_DECIMALS
 from cadder.cad._step import StepNode
+
+with warnings.catch_warnings():
+    # build123d imports lib3mf, whose ctypes structures use ``_pack_``: Python 3.14 warns once per
+    # structure, hiding real warnings. Only that warning, only while build123d is imported.
+    warnings.filterwarnings("ignore", message=".*'_pack_'.*", category=DeprecationWarning, module=r"lib3mf(\.|$)")
+    from build123d import Color, Compound, Face, Shape, Shell, Wire
+    from build123d import Solid as BSolid
 
 #: Angular tolerance (radians) of the same: about the angle between neighboring facets of a circle
 MESH_ANGLE = float(os.environ.get("CADDER_MESH_ANGLE", "0.2"))

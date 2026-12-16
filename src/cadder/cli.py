@@ -14,7 +14,7 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder fem-status            # FEM state of every part, stale verdicts flagged
     cadder fem-summary [NAMES]   # one line per check from its recorded result (--stale, --json)
     cadder fem NAME...           # FEM check of parts → fem/results/, fem/verdicts.toml (--quick: no verdict)
-    cadder fem --stale           # check every stale or missing part at once, memory-pooled (--changed-since REV; --out, --no-record)
+    cadder fem --stale           # check every stale or missing part at once, memory-pooled (--changed-since REV)
     cadder fem-setup             # install CalculiX for the FEM checks, show the tools in use (needs no project)
     cadder diff [A [B]]          # parts changed between git revisions
     cadder plates ASSEMBLY       # an assembly's printed parts laid out on print beds → plates/

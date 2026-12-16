@@ -76,3 +76,27 @@ def test_a_solid_has_the_size_and_position_of_its_bounding_box() -> None:
     assert disc.position == pytest.approx((-52, -52, 0), abs=1e-9)
     moved = cad.translate(cad.cube([1, 2, 3]) - cad.translate(cad.cube(1), [0, 0, 2]), [10, 0, 5])
     assert moved.size == pytest.approx((1, 2, 3)) and moved.position == pytest.approx((10, 0, 5))
+
+
+def test_importing_the_occt_backend_emits_no_lib3mf_deprecation_warning() -> None:
+    """build123d's import of lib3mf warns about ctypes' ``_pack_`` on Python 3.14, which hides
+    real warnings; the import silences exactly that."""
+    import subprocess
+    import sys
+
+    code = (
+        "import warnings\n"
+        "warnings.simplefilter('always')\n"
+        "with warnings.catch_warnings(record=True) as caught:\n"
+        "    warnings.simplefilter('always')\n"
+        "    import cadder.cad\n"
+        "print('\\n'.join(f'{w.category.__name__} {w.filename}: {w.message}' for w in caught))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "CADDER_BACKEND": "occt"},
+    )
+    assert "_pack_" not in result.stdout and "lib3mf" not in result.stdout.lower(), result.stdout

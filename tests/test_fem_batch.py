@@ -111,7 +111,6 @@ def test_the_options_of_a_batch_are_checked():
     assert runner.invoke(app, ["fem", "block", "--stale"]).exit_code != 0
 
 
-
 def test_a_batch_takes_no_names_but_combines_with_out_and_no_record(project, monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(cli, "run_fem_batch", lambda *args, **kwargs: calls.append((args, kwargs)) or True)
@@ -119,7 +118,7 @@ def test_a_batch_takes_no_names_but_combines_with_out_and_no_record(project, mon
     assert runner.invoke(app, ["fem", "block", "--stale"]).exit_code != 0
     result = runner.invoke(app, ["fem", "--stale", "--no-record", "--out", str(tmp_path / "scratch")])
     assert result.exit_code == 0, result.output
-    (args, kwargs), = calls
+    ((args, kwargs),) = calls
     assert args[3] == tmp_path / "scratch" and kwargs == {"record": False}
 
 
