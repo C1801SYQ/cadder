@@ -7,6 +7,7 @@ text, CSV, JSON and PDF are made from the plan by :mod:`cadder.cutplan.report` a
 :mod:`cadder.cutplan.draw`.
 """
 
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -28,6 +29,7 @@ from cadder.cutplan.model import (
 )
 from cadder.cutplan.sheets import Box, Packed, cut_tree, pack_sheets
 from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec, StockSpec, find_spec
+from cadder.miters import kerf_at
 
 
 def plan(
@@ -49,6 +51,8 @@ def plan(
             row.piece.length_mm,
             row.count,
             row.piece.width_mm,
+            row.piece.start_miter,
+            row.piece.end_miter,
         )
         for row in rows
     )
@@ -120,7 +124,8 @@ def _plan_bars(
 ) -> GroupPlan | str:
     """The bars of one stock, or what is wrong with it. Bars on hand are filled first (they cost
     nothing); what does not fit them is packed into bars to buy."""
-    kerf, trim = units(spec.kerf_mm), units(spec.trim_mm)
+    angles = [m.angle_deg for row in by_label.values() for m in (row.piece.start_miter, row.piece.end_miter)]
+    kerf, trim = math.ceil(kerf_at(spec.kerf_mm, angles) * UNIT), units(spec.trim_mm)
     pieces = [(label, units(row.piece.length_mm)) for label, row in by_label.items() for _ in range(row.count)]
     longest_usable = max(units(size.length_mm) - 2 * trim for size in spec.lengths)
     too_long = sorted({label for label, length in pieces if length > longest_usable})
@@ -186,14 +191,28 @@ def _build_bar(
     usable = units(size.length_mm) - 2 * trim
     placements: list[Placement] = []
     cuts: list[Cut] = []
+
+    def cut(at: int, angle: float) -> None:
+        cuts.append(Cut(len(cuts) + 1, at / UNIT, angle))
+
     position = 0
-    for label, length in ordered:
-        placements.append(Placement(label, by_label[label].part, (trim + position) / UNIT, length / UNIT))
+    for index, (label, length) in enumerate(ordered):
+        piece = by_label[label].piece
+        start, end = piece.start_miter, piece.end_miter
+        placements.append(Placement(label, by_label[label].part, (trim + position) / UNIT, length / UNIT, start, end))
+        # a square end after a square end is one cut, made at the end of the piece before; a mitered
+        # end needs a cut of its own at its own angle (at the long point), also at an end of the bar
+        if start.mitered:
+            cut(trim + position, start.angle_deg)
         position += length
         leftover = usable - position
-        if leftover > 0 or len(placements) < len(ordered):  # the last piece of a used-up bar needs no cut
-            cuts.append(Cut(len(cuts) + 1, (trim + position) / UNIT))
-            position += min(kerf, leftover) if len(placements) == len(ordered) else kerf
+        last = index == len(ordered) - 1
+        if not last or leftover > 0 or end.mitered:
+            cut(trim + position, end.angle_deg)
+        if not last:
+            position += kerf
+        elif leftover > 0:
+            position += min(kerf, leftover)
     offcut = max(0, usable - position)
     return Bar(
         size,

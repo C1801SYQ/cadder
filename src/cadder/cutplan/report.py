@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
+from cadder.miters import Miter, describe
 
 #: bumped when the data of :func:`plan_dict` changes in a way a client must know about
 SCHEMA = 1
@@ -60,6 +61,17 @@ def sheet_steps(sheet: Sheet) -> list[str]:
     return steps
 
 
+def kerf_text(group: GroupPlan) -> str:
+    """``"3 mm"``, or with miters ``"3 mm (4.25 mm along the bar at the steepest miter)"``."""
+    text = f"{mm(group.spec.kerf_mm)} mm"
+    along = next((board.kerf_mm for board, _ in group.boards if isinstance(board, Bar)), group.spec.kerf_mm)
+    return (
+        text
+        if abs(along - group.spec.kerf_mm) < 1e-9
+        else f"{text} ({mm(along)} mm along the bar at the steepest miter)"
+    )
+
+
 def plan_text(plan: CutPlan) -> str:
     """The plan as text: what to buy, then each group's boards, what is wrong, what was left out."""
     lines = [f"Cut plan{f' for {plan.name}' if plan.name else ''}"]
@@ -79,7 +91,7 @@ def plan_text(plan: CutPlan) -> str:
     for group in plan.groups:
         unit = f"{group.kind}{'s' if group.board_count != 1 else ''}"
         stock = f" ({group.from_stock_count} from stock)" if group.from_stock_count else ""
-        lines += ["", f"{group.title}: {group.board_count} {unit}{stock}, kerf {mm(group.spec.kerf_mm)} mm"]
+        lines += ["", f"{group.title}: {group.board_count} {unit}{stock}, kerf {kerf_text(group)}"]
         lines.append(f"  {shares(group)}")
         lines += [_board_line(board, count) for board, count in group.boards]
     if plan.problems:
@@ -92,7 +104,11 @@ def plan_text(plan: CutPlan) -> str:
 def _board_line(board: Bar | Sheet, count: int) -> str:
     origin = " [stock]" if board.from_stock else ""
     if isinstance(board, Bar):
-        pieces = " + ".join(f"{placement.label}:{mm(placement.length_mm)}" for placement in board.placements)
+        pieces = " + ".join(
+            f"{placement.label}:{mm(placement.length_mm)}"
+            + (f"[{miters}]" if (miters := describe(placement.start_miter, placement.end_miter)) else "")
+            for placement in board.placements
+        )
         leftover = f"{'keep' if board.reusable else 'waste'} {mm(board.offcut_mm)}"
         return f"  {count:>3} × {mm(board.size.length_mm)}{origin}: {pieces}  ({leftover})"
     pieces = " + ".join(
@@ -137,6 +153,8 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
                 "length_mm": line.length_mm,
                 "width_mm": line.width_mm,
                 "count": line.count,
+                "start_miter": _miter_dict(line.start_miter),
+                "end_miter": _miter_dict(line.end_miter),
             }
             for line in plan.parts
         ],
@@ -182,6 +200,10 @@ def _group_dict(group: GroupPlan, part_id: Callable[[str], str]) -> dict[str, ob
     }
 
 
+def _miter_dict(miter: Miter) -> dict[str, object]:
+    return {"angle_deg": miter.angle_deg, "side": miter.side}
+
+
 def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, object]:
     return {
         "count": count,
@@ -195,10 +217,12 @@ def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, 
                 "part": part_id(placement.part),
                 "start_mm": placement.start_mm,
                 "length_mm": placement.length_mm,
+                "start_miter": _miter_dict(placement.start_miter),
+                "end_miter": _miter_dict(placement.end_miter),
             }
             for placement in bar.placements
         ],
-        "cuts": [{"number": cut.number, "at_mm": cut.at_mm} for cut in bar.cuts],
+        "cuts": [{"number": cut.number, "at_mm": cut.at_mm, "angle_deg": cut.angle_deg} for cut in bar.cuts],
         "offcut_mm": bar.offcut_mm,
         "reusable": bar.reusable,
     }

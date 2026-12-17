@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec
+from cadder.miters import NO_MITER, Miter
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ class PartLine:
     length_mm: float
     count: int
     width_mm: float | None = None
+    start_miter: Miter = NO_MITER  #: a bar piece's ends
+    end_miter: Miter = NO_MITER
 
 
 # --- bars --------------------------------------------------------------------------------------
@@ -50,15 +53,19 @@ class Placement:
     label: int
     part: str
     start_mm: float
-    length_mm: float
+    length_mm: float  #: long point to long point if an end is mitered
+    start_miter: Miter = NO_MITER
+    end_miter: Miter = NO_MITER
 
 
 @dataclass(frozen=True)
 class Cut:
-    """A cut, ``at_mm`` from the bar's left end (the end of the piece: saw on the waste side)."""
+    """A cut, ``at_mm`` from the bar's left end (the end of the piece: saw on the waste side; for a
+    mitered end, at its long point), with the saw at ``angle_deg`` from square (0: a square cut)."""
 
     number: int
     at_mm: float
+    angle_deg: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -67,7 +74,7 @@ class Bar:
 
     size: BarLength
     trim_mm: float  #: taken off each end
-    kerf_mm: float
+    kerf_mm: float  #: along the bar (at the steepest miter of the stock, if any is mitered)
     placements: tuple[Placement, ...]
     cuts: tuple[Cut, ...]
     offcut_mm: float  #: what is left after the last cut

@@ -32,6 +32,7 @@ from cadder.component import Component, transform_handles
 from cadder.geometry import lever_couple
 from cadder.handles import compose, mirror_matrix
 from cadder.materials import Material, PrintProfile
+from cadder.miters import NO_MITER, Miter, end_miters
 from cadder.naming import CUST, VEND, BomInfo, check_ipn, humanize, slug
 from cadder.regions import Cylinder, Region
 from cadder.types import Axes, Frame, Matrix, Vec3
@@ -100,6 +101,10 @@ class CutPiece:
     #: a sheet part's longer side is its x side in the output frame, which is along the grain
     #: (:meth:`Part.cut_piece`); False: the grain runs along the shorter side
     lengthwise: bool = True
+    #: how a cut part's two ends lean from a square cut (:mod:`cadder.miters`); its ``length_mm``
+    #: is long point to long point, the length of bar it takes
+    start_miter: Miter = NO_MITER
+    end_miter: Miter = NO_MITER
 
     @property
     def size(self) -> str:
@@ -570,7 +575,9 @@ class Part(Component):
         mesh is measured), the mesh's on PythonSCAD.
 
         A sheet part's x axis in the output frame is the grain direction (the cutting sheet's
-        long side), so ``lengthwise`` says whether its longer side is along the grain."""
+        long side), so ``lengthwise`` says whether its longer side is along the grain. A cut part's
+        ends are checked for miters (:func:`cadder.miters.end_miters`): its length is then the
+        longest side of the piece, long point to long point."""
         if not self.kind.cut:
             raise ValueError(f"part {self.name} is {self.kind}, not cut: it is on no cut list")
         from cadder import cad
@@ -582,7 +589,11 @@ class Part(Component):
             return CutPiece(
                 self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle, lengthwise=lengthwise
             )
-        return CutPiece(self.stock or f"Section {_mm(middle)} × {_mm(small)}", self._cut_material(), large)
+        axis = max(range(3), key=lambda index: (size_x, size_y, size_z)[index])
+        points, faces = self.print_solid().mesh(triangulate=True)
+        start, end = end_miters(points, faces, axis)
+        name = self.stock or f"Section {_mm(middle)} × {_mm(small)}"
+        return CutPiece(name, self._cut_material(), large, start_miter=start, end_miter=end)
 
     def _cut_material(self) -> str:
         """The material the cut list names."""

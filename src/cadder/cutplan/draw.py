@@ -6,12 +6,14 @@ the positions to cut at (and for a sheet, the cuts in the order to make them). E
 from the plan alone (:class:`~cadder.cutplan.model.CutPlan`).
 """
 
+import math
 import textwrap
 from collections.abc import Callable, Sequence
 
 from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
-from cadder.cutplan.report import mm, shares, sheet_steps
+from cadder.cutplan.report import kerf_text, mm, shares, sheet_steps
 from cadder.drawing import SvgDrawing, pdf_bytes, stroke
+from cadder.miters import Miter, describe
 
 #: landscape paper sizes (width, height) in mm
 PAPERS: dict[str, tuple[float, float]] = {"a4": (297, 210), "a3": (420, 297), "letter": (279.4, 215.9)}
@@ -100,7 +102,7 @@ def _summary_pages(plan: CutPlan, width: float, height: float) -> list[SvgDrawin
         sheet.text(_MARGIN, top, "How much of it is used", 4.5)
         top += 6
         for group in plan.groups:
-            sheet.text(_MARGIN, top, f"{group.title}: {shares(group)}; kerf {mm(group.spec.kerf_mm)} mm")
+            sheet.text(_MARGIN, top, f"{group.title}: {shares(group)}; kerf {kerf_text(group)}")
             top += 5
         top += 4
     if plan.stock_used():
@@ -130,7 +132,9 @@ def _summary_pages(plan: CutPlan, width: float, height: float) -> list[SvgDrawin
             (
                 str(line.label),
                 line.part,
-                mm(line.length_mm) + ("" if line.width_mm is None else f" × {mm(line.width_mm)}"),
+                mm(line.length_mm)
+                + ("" if line.width_mm is None else f" × {mm(line.width_mm)}")
+                + (f"  miter {angles}" if (angles := describe(line.start_miter, line.end_miter)) else ""),
                 str(line.count),
                 line.stock + (f" ({line.material})" if line.material else ""),
             )
@@ -190,7 +194,7 @@ def _bar_pages(group: GroupPlan, width: float, height: float) -> list[SvgDrawing
             pages.append(sheet)
             sheet.text(_MARGIN, _MARGIN + _TITLE, f"{group.title}", _TITLE)
             trim = f" · square off {mm(group.spec.trim_mm)} mm from both ends first" if group.spec.trim_mm else ""
-            note = f"kerf {mm(group.spec.kerf_mm)} mm · scale 1 : {1 / scale:.0f}{trim}"
+            note = f"kerf {kerf_text(group)} · scale 1 : {1 / scale:.0f}{trim}"
             sheet.text(_MARGIN, _MARGIN + _TITLE + 6, note, _SMALL)
             top = _MARGIN + _TITLE + 16
         draw_bar(sheet.drawing, _MARGIN, sheet.height - top, bar, count, scale)
@@ -204,8 +208,12 @@ def _cuts_text(bar: Bar) -> list[str]:
     """Where to cut, from the left end, as lines of text: ``"1: 780 · 2: 1 563 ..."``."""
     if not bar.cuts:
         return ["No cut: the piece is the whole bar"]
-    words = [f"{cut.number}: {mm(cut.at_mm)}" for cut in bar.cuts]
+    words = [
+        f"{cut.number}: {mm(cut.at_mm)}" + (f" ({cut.angle_deg:g}°)" if cut.angle_deg else "") for cut in bar.cuts
+    ]
     lines = ["Cut at (mm from the left end, on the waste side of the mark): "]
+    if any(cut.angle_deg for cut in bar.cuts):
+        lines = ["A cut with an angle: mark its long point at the position and set the saw to the angle.", *lines]
     for word in words:
         if len(lines[-1]) + len(word) > 130:
             lines.append("")
@@ -228,11 +236,18 @@ def draw_bar(drawing: SvgDrawing, left: float, top_y: float, bar: Bar, count: in
     for placement in bar.placements:
         x0 = left + scale * placement.start_mm
         x1 = x0 + scale * placement.length_mm
-        drawing.rect(x0, strip_bottom, x1, strip_top, stroke("#333", 0.25, fill=_color(placement.label)))
+        fill = stroke("#333", 0.25, fill=_color(placement.label))
+        if placement.start_miter.mitered or placement.end_miter.mitered:
+            _mitered_piece(drawing, x0, x1, strip_bottom, strip_top, placement.start_miter, placement.end_miter, fill)
+        else:
+            drawing.rect(x0, strip_bottom, x1, strip_top, fill)
         middle = (x0 + x1) / 2
         drawing.text(middle, strip_top - 6, str(placement.label), anchor="middle", size=4)
         if x1 - x0 >= 11:
             drawing.text(middle, strip_bottom + 2.5, mm(placement.length_mm), anchor="middle", size=_SMALL)
+        angles = describe(placement.start_miter, placement.end_miter)
+        if angles and x1 - x0 >= 18:
+            drawing.text(middle, strip_bottom + 5.5, angles, anchor="middle", size=_SMALL)
     previous = -1e9
     for cut in bar.cuts:
         x = left + scale * cut.at_mm
@@ -248,6 +263,24 @@ def draw_bar(drawing: SvgDrawing, left: float, top_y: float, bar: Bar, count: in
             anchor="middle",
             size=_SMALL,
         )
+
+
+def _mitered_piece(
+    drawing: SvgDrawing, x0: float, x1: float, bottom: float, top: float, start: Miter, end: Miter, style: str
+) -> None:
+    """A piece with slanted ends, drawn schematically (the slant is not to scale): the long point of
+    an end is on the side its miter leans away from."""
+
+    def setback(miter: Miter) -> float:
+        return min((top - bottom) * math.tan(math.radians(miter.angle_deg)), 0.3 * (x1 - x0)) if miter.mitered else 0
+
+    lower_left = x0 + (setback(start) if start.side < 0 else 0)
+    upper_left = x0 + (setback(start) if start.side > 0 else 0)
+    upper_right = x1 - (setback(end) if end.side > 0 else 0)
+    lower_right = x1 - (setback(end) if end.side < 0 else 0)
+    corners = [(lower_left, bottom), (upper_left, top), (upper_right, top), (lower_right, bottom)]
+    points = " ".join(f"{drawing.x(x):g},{drawing.y(y):g}" for x, y in corners)
+    drawing.raw(f'<polygon points="{points}" {style}/>')
 
 
 def bar_svg(bar: Bar, count: int = 1, width_mm: float = 270) -> str:
