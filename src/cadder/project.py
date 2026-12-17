@@ -116,6 +116,9 @@ class Project:
     #: what stock is sold in, by the name the cut list gives it (``"Plywood 18 mm"``, or with
     #: its material ``"Square tube 20×20×2 (S235)"``): ``SheetSpec`` and ``BarSpec`` (``cutplan``)
     stock: _Registry[StockSpec] = _Registry(dict)
+    #: the inventory file of leftover stock (:mod:`cadder.cutplan.inventory`), relative to ``root``: cut
+    #: plans use it before they buy, and ``cutplan --update-inventory`` records the offcuts they keep
+    inventory: str | None = None
     #: design rules as ``(ok, message)`` pairs (``check`` and every export run them first)
     design_checks: Callable[[], Iterable[tuple[bool, str]]] | None = None
     #: key numbers printed by ``check``
@@ -149,6 +152,10 @@ class Project:
     def path(self, output: str) -> Path:
         """Folder of an output kind (a key of :data:`DEFAULT_OUTPUTS`)."""
         return self.root / self.outputs.get(output, DEFAULT_OUTPUTS[output])
+
+    def inventory_path(self) -> Path | None:
+        """The inventory file of leftovers, if the project keeps one."""
+        return None if self.inventory is None else self.root / self.inventory
 
     def ledger_path(self) -> Path | None:
         """The IPN ledger file, if the project keeps one."""

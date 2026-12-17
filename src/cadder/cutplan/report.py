@@ -6,9 +6,10 @@ Every function returns a string or a dict: writing files is the caller's (:func:
 import csv
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from cadder.cutplan.inventory import Leftover, inventory_toml
 from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
 from cadder.miters import Miter, describe
 from cadder.outlines import Outline
@@ -73,6 +74,12 @@ def kerf_text(group: GroupPlan) -> str:
     )
 
 
+def leftover_text(item: Leftover) -> str:
+    """``"2 × 1924 × 700 mm  Plywood 18 mm (birch)"``."""
+    size = mm(item.length_mm) + ("" if item.width_mm is None else f" × {mm(item.width_mm)}")
+    return f"{item.count} × {size} mm  {item.stock}"
+
+
 def plan_text(plan: CutPlan) -> str:
     """The plan as text: what to buy, then each group's boards, what is wrong, what was left out."""
     lines = [f"Cut plan{f' for {plan.name}' if plan.name else ''}"]
@@ -89,6 +96,8 @@ def plan_text(plan: CutPlan) -> str:
             for line in plan.stock_used():
                 title = line.stock + (f" ({line.material})" if line.material else "")
                 lines.append(f"  {line.count} × {line.size} mm  {title}")
+    if plan.leftovers_kept():
+        lines += ["Offcuts worth keeping:", *(f"  {leftover_text(item)}" for item in plan.leftovers_kept())]
     for group in plan.groups:
         unit = f"{group.kind}{'s' if group.board_count != 1 else ''}"
         stock = f" ({group.from_stock_count} from stock)" if group.from_stock_count else ""
@@ -182,6 +191,8 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
             }
             for line in plan.stock_used()
         ],
+        "leftovers_used": [_leftover_dict(item) for item in plan.leftovers_used()],
+        "leftovers_kept": [_leftover_dict(item) for item in plan.leftovers_kept()],
         "groups": [_group_dict(group, part_id) for group in plan.groups],
     }
 
@@ -200,6 +211,10 @@ def _group_dict(group: GroupPlan, part_id: Callable[[str], str]) -> dict[str, ob
             for board, count in group.boards
         ],
     }
+
+
+def _leftover_dict(item: Leftover) -> dict[str, object]:
+    return {"stock": item.stock, "length_mm": item.length_mm, "width_mm": item.width_mm, "count": item.count}
 
 
 def _outline_dict(outline: Outline | None) -> dict[str, object] | None:
@@ -296,9 +311,16 @@ def _sheet_dict(sheet: Sheet, count: int, part_id: Callable[[str], str]) -> dict
     }
 
 
-def write_cut_plan(plan: CutPlan, out_dir: Path, name: str, pdf: bytes | None = None) -> list[Path]:
-    """Write ``<name>.txt``, ``.csv``, ``.json`` (and ``.pdf``, from ``pdf``) into ``out_dir``;
-    returns the paths."""
+def write_cut_plan(
+    plan: CutPlan,
+    out_dir: Path,
+    name: str,
+    pdf: bytes | None = None,
+    inventory: Sequence[Leftover] | None = None,
+) -> list[Path]:
+    """Write ``<name>.txt``, ``.csv``, ``.json`` (and ``.pdf``, from ``pdf``) into ``out_dir``, and, if
+    the ``inventory`` of leftovers before the plan is given, ``<name>.inventory.toml``: the inventory
+    after it is cut. Returns the paths."""
     out_dir.mkdir(parents=True, exist_ok=True)
     contents: dict[str, str | bytes] = {
         f"{name}.txt": plan_text(plan),
@@ -307,6 +329,8 @@ def write_cut_plan(plan: CutPlan, out_dir: Path, name: str, pdf: bytes | None = 
     }
     if pdf is not None:
         contents[f"{name}.pdf"] = pdf
+    if inventory is not None:
+        contents[f"{name}.inventory.toml"] = inventory_toml(plan.inventory_after(inventory))
     written = []
     for filename, content in contents.items():
         path = out_dir / filename

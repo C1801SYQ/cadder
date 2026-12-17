@@ -7,8 +7,10 @@ layout). Both kinds give the same accounting in their own unit (mm of length, or
 """
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+from cadder.cutplan.inventory import Leftover, merge, subtract
 from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec
 from cadder.miters import NO_MITER, Miter
 from cadder.outlines import Outline
@@ -261,6 +263,8 @@ class GroupPlan:
     material: str
     spec: BarSpec | SheetSpec
     boards: tuple[tuple[Bar | Sheet, int], ...]
+    #: the leftovers of the inventory file this group is cut from (:mod:`cadder.cutplan.inventory`)
+    leftovers_used: tuple[Leftover, ...] = ()
 
     @property
     def title(self) -> str:
@@ -340,6 +344,30 @@ class CutPlan:
                 price = None if from_stock else size.price
                 lines.append(PurchaseLine(group.stock, group.material, size.length_mm, width, count, price))
         return lines
+
+    def leftovers_kept(self) -> tuple[Leftover, ...]:
+        """The offcuts worth keeping that this plan leaves, as inventory entries."""
+        kept = []
+        for group in self.groups:
+            for board, count in group.boards:
+                if isinstance(board, Bar):
+                    if board.reusable:
+                        kept.append(Leftover(group.title, board.offcut_mm, None, count))
+                else:
+                    kept += [
+                        Leftover(group.title, offcut.length_mm, offcut.width_mm, count)
+                        for offcut in board.offcuts
+                        if offcut.reusable
+                    ]
+        return merge(kept)
+
+    def leftovers_used(self) -> tuple[Leftover, ...]:
+        """The leftovers of the inventory this plan cuts from."""
+        return merge(item for group in self.groups for item in group.leftovers_used)
+
+    def inventory_after(self, inventory: Sequence[Leftover]) -> tuple[Leftover, ...]:
+        """The inventory once this plan is cut: what it had, less what was used, plus the offcuts kept."""
+        return merge([*subtract(inventory, self.leftovers_used()), *self.leftovers_kept()])
 
     @property
     def total_cost(self) -> float | None:

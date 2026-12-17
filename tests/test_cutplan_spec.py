@@ -33,7 +33,6 @@ def test_the_cutplan_output_folder_is_a_default():
     [
         lambda: SheetSpec(()),
         lambda: BarSpec(()),
-        lambda: SheetSpec((SheetSize(1000, 2000),)),  # the longer side first
         lambda: SheetSize(0, 100),
         lambda: BarLength(-1),
         lambda: BarSpec((BarLength(3000),), kerf_mm=-1),

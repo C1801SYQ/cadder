@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from cadder.cutlist import CutRow
 from cadder.cutplan.bars import UNIT, fill_on_hand, pack, units
 from cadder.cutplan.interlock import pack as interlock_pack
+from cadder.cutplan.inventory import Leftover, merge
 from cadder.cutplan.model import (
     Bar,
     Cut,
@@ -38,9 +39,11 @@ def plan(
     catalog: Mapping[str, StockSpec],
     options: PlanOptions | None = None,
     name: str = "",
+    inventory: Sequence[Leftover] = (),
 ) -> CutPlan:
     """The cut plan of ``rows`` (:func:`cadder.cutlist.cut_list`) from the stock in ``catalog``
-    (``Project.stock()``)."""
+    (``Project.stock()``) and the ``inventory`` of leftovers (:func:`cadder.cutplan.inventory.load_inventory`),
+    which is cut first and never bought."""
     options = options or PlanOptions()
     labels = {id(row): number for number, row in enumerate(rows, 1)}
     parts = tuple(
@@ -82,14 +85,23 @@ def plan(
         else:
             if options.kerf_mm is not None:
                 spec = replace(spec, kerf_mm=options.kerf_mm)
+            leftovers = [
+                item for item in inventory if item.stock in (title, stock) and item.is_sheet == all(sheet_rows)
+            ]
             if isinstance(spec, SheetSpec):
-                found = _plan_sheets(stock, material, spec, by_label, options)
+                found = _plan_sheets(stock, material, spec, by_label, options, leftovers)
             else:
-                found = _plan_bars(stock, material, spec, by_label, options)
+                found = _plan_bars(stock, material, spec, by_label, options, leftovers)
             if isinstance(found, str):
                 problems.append(f"{title}: {found}")
             else:
                 groups.append(found)
+                in_spec = found.from_stock_count - sum(item.count for item in found.leftovers_used)
+                if in_spec > 0:
+                    notes.append(
+                        f"{title}: {in_spec} of the stock on hand is `on_hand` in Project.stock, which a plan cannot "
+                        "update: move it to the inventory file, or edit it there"
+                    )
     return CutPlan(name, parts, tuple(groups), tuple(problems), tuple(notes), options)
 
 
@@ -159,7 +171,12 @@ def _layout(entries: Sequence[_Entry], kerf: int, interlock: bool) -> tuple[list
 
 
 def _plan_bars(
-    stock: str, material: str, spec: BarSpec, by_label: Mapping[int, CutRow], options: PlanOptions
+    stock: str,
+    material: str,
+    spec: BarSpec,
+    by_label: Mapping[int, CutRow],
+    options: PlanOptions,
+    leftovers: Sequence[Leftover] = (),
 ) -> GroupPlan | str:
     """The bars of one stock, or what is wrong with it. Bars on hand are filled first (they cost
     nothing); what does not fit them is packed into bars to buy."""
@@ -172,15 +189,20 @@ def _plan_bars(
     if too_long:
         names = ", ".join(f"{by_label[label].part} ({by_label[label].piece.length_mm:g} mm)" for label in too_long)
         return f"{names} longer than the longest bar ({longest_usable / UNIT:g} mm usable)"
-    on_hand = [size for size in sorted(spec.lengths, key=lambda size: size.length_mm) for _ in range(size.on_hand)]
+    on_hand: list[tuple[BarLength, Leftover | None]] = [
+        (size, None) for size in spec.lengths for _ in range(size.on_hand)
+    ]
+    on_hand += [(BarLength(item.length_mm), item) for item in leftovers for _ in range(item.count)]
+    on_hand.sort(key=lambda pair: pair[0].length_mm)
     filled, left_over = fill_on_hand(
-        [length + kerf for _, length in pieces], [units(size.length_mm) - 2 * trim + kerf for size in on_hand]
+        [length + kerf for _, length in pieces], [units(size.length_mm) - 2 * trim + kerf for size, _ in on_hand]
     )
     built = [
         _build_bar(size, _plain_entries([pieces[i] for i in indices], by_label), spec, kerf, trim, from_stock=True)
-        for size, indices in zip(on_hand, filled, strict=True)
+        for (size, _), indices in zip(on_hand, filled, strict=True)
         if indices
     ]
+    used = _used([item for (_, item), indices in zip(on_hand, filled, strict=True) if indices and item is not None])
     rest = [pieces[i] for i in left_over]
     interlock = spec.interlock and any(piece.start_miter.mitered or piece.end_miter.mitered for piece in pieces_of)
     best: list[tuple[BarLength, list[_Entry]]] = []
@@ -209,7 +231,12 @@ def _plan_bars(
         if best_key is None or key < best_key:
             best, best_key = bars, key
     built += [_build_bar(size, entries, spec, kerf, trim, interlock=interlock) for size, entries in best]
-    return GroupPlan(stock, material, spec, _collapse_bars(built))
+    return GroupPlan(stock, material, spec, _collapse_bars(built), used)
+
+
+def _used(items: Sequence[Leftover]) -> tuple[Leftover, ...]:
+    """The leftovers taken, one entry each, as inventory entries that add up."""
+    return merge(replace(item, count=1) for item in items)
 
 
 def _oriented(
@@ -320,7 +347,12 @@ def _collapse_bars(bars: Sequence[Bar]) -> tuple[tuple[Bar | Sheet, int], ...]:
 
 
 def _plan_sheets(
-    stock: str, material: str, spec: SheetSpec, by_label: Mapping[int, CutRow], options: PlanOptions
+    stock: str,
+    material: str,
+    spec: SheetSpec,
+    by_label: Mapping[int, CutRow],
+    options: PlanOptions,
+    leftovers: Sequence[Leftover] = (),
 ) -> GroupPlan | str:
     """The sheets of one stock, or what is wrong with it.
 
@@ -354,8 +386,12 @@ def _plan_sheets(
         return units(size.length_mm) - 2 * trim + kerf, units(size.width_mm) - 2 * trim + kerf
 
     items = [(along + kerf, across + kerf, may_turn) for _, along, across, may_turn in pieces]
-    ready_sizes = [size for size in sorted(spec.sizes, key=_area) for _ in range(size.on_hand)]
-    ready = [region_of(size) for size in ready_sizes]
+    on_hand: list[tuple[SheetSize, Leftover | None]] = [
+        (size, None) for size in spec.sizes for _ in range(size.on_hand)
+    ]
+    on_hand += [(SheetSize(item.length_mm, item.width_mm or 0), item) for item in leftovers for _ in range(item.count)]
+    on_hand.sort(key=lambda pair: _area(pair[0]))
+    ready = [region_of(size) for size, _ in on_hand]
 
     def cheapest(size: SheetSize, sheet: Packed) -> tuple[SheetSize, Packed]:
         """The sheet on a cheaper size of stock, if its pieces fit one."""
@@ -380,10 +416,11 @@ def _plan_sheets(
 
     best: list[Sheet] | None = None
     best_key: tuple[float, int, int, int] | None = None
+    best_used: tuple[Leftover, ...] = ()
     for size in sorted(candidates, key=_area):
         packed = pack_sheets(items, region_of(size), options.effort, options.seed, ready, options.strips)
         boards = [
-            (ready_sizes[sheet.ready], sheet) if sheet.ready is not None else cheapest(size, sheet) for sheet in packed
+            (on_hand[sheet.ready][0], sheet) if sheet.ready is not None else cheapest(size, sheet) for sheet in packed
         ]
         sheets = [
             _build_sheet(
@@ -400,8 +437,10 @@ def _plan_sheets(
         )
         if best_key is None or key < best_key:
             best, best_key = sheets, key
+            taken = [on_hand[sheet.ready][1] for _, sheet in boards if sheet.ready is not None]
+            best_used = _used([item for item in taken if item is not None])
     assert best is not None
-    return GroupPlan(stock, material, spec, _collapse_sheets(best))
+    return GroupPlan(stock, material, spec, _collapse_sheets(best), best_used)
 
 
 def _area(size: SheetSize) -> float:

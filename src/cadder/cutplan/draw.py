@@ -11,7 +11,7 @@ import textwrap
 from collections.abc import Callable, Mapping, Sequence
 
 from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
-from cadder.cutplan.report import kerf_text, mm, shares, sheet_steps
+from cadder.cutplan.report import kerf_text, leftover_text, mm, shares, sheet_steps
 from cadder.drawing import SvgDrawing, pdf_bytes, stroke
 from cadder.miters import Miter, describe
 from cadder.outlines import Outline
@@ -116,6 +116,13 @@ def _summary_pages(plan: CutPlan, width: float, height: float) -> list[SvgDrawin
         for line in plan.stock_used():
             title = line.stock + (f" ({line.material})" if line.material else "")
             sheet.text(_MARGIN, top, f"{line.count} × {line.size} mm  {title}")
+            top += 5
+        top += 4
+    if plan.leftovers_kept():
+        sheet.text(_MARGIN, top, "Offcuts worth keeping", 4.5)
+        top += 6
+        for kept in plan.leftovers_kept():
+            sheet.text(_MARGIN, top, leftover_text(kept))
             top += 5
         top += 4
     for heading, items in (("Problems", plan.problems), ("Notes", plan.notes)):
