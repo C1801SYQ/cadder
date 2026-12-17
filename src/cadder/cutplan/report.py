@@ -99,7 +99,7 @@ def plan_text(plan: CutPlan) -> str:
     if plan.leftovers_kept():
         lines += ["Offcuts worth keeping:", *(f"  {leftover_text(item)}" for item in plan.leftovers_kept())]
     for group in plan.groups:
-        unit = f"{group.kind}{'s' if group.board_count != 1 else ''}"
+        unit = f"{group.noun}{'s' if group.board_count != 1 else ''}"
         stock = f" ({group.from_stock_count} from stock)" if group.from_stock_count else ""
         lines += ["", f"{group.title}: {group.board_count} {unit}{stock}, kerf {kerf_text(group)}"]
         lines.append(f"  {shares(group)}")

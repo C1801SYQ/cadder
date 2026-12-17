@@ -109,6 +109,10 @@ class CutPiece:
     #: a sheet part's true shape if it is not a rectangle (:mod:`cadder.outlines`); ``length_mm`` and
     #: ``width_mm`` are then its bounding rectangle
     outline: Outline | None = None
+    #: a cut part's cross section, its two sides (smaller first; (0, 0): not known), which says how
+    #: wide a strip it is when it is ripped from a board (:class:`~cadder.cutplan.SheetSpec`); not
+    #: part of what makes two cut pieces equal
+    section_mm: tuple[float, float] = field(default=(0.0, 0.0), compare=False)
 
     @property
     def size(self) -> str:
@@ -600,7 +604,9 @@ class Part(Component):
         points, faces = self.print_solid().mesh(triangulate=True)
         start, end = end_miters(points, faces, axis)
         name = self.stock or f"Section {_mm(middle)} × {_mm(small)}"
-        return CutPiece(name, self._cut_material(), large, start_miter=start, end_miter=end)
+        return CutPiece(
+            name, self._cut_material(), large, start_miter=start, end_miter=end, section_mm=(small, middle)
+        )
 
     def _cut_material(self) -> str:
         """The material the cut list names."""

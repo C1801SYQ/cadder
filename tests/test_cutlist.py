@@ -12,7 +12,7 @@ from cadder.assembly import Assembly, AssemblyBuilder, AssemblyModel
 from cadder.bom import COLUMNS, bom, bom_csv, bom_text
 from cadder.cad import BACKEND, BooleanError, cube, cylinder, translate
 from cadder.cli import make_app
-from cadder.cutlist import cut_list, cut_list_csv, cut_list_text
+from cadder.cutlist import CutRow, cut_list, cut_list_csv, cut_list_text
 from cadder.hardware import AngleBar
 from cadder.layout import printed_parts
 from cadder.part import CutPiece, Part, PartKind
@@ -72,6 +72,21 @@ def test_cut_list_groups_the_assembly_s_cut_parts_by_stock():
     assert "Sheet 2 mm (steel): 1 piece, 0.0008 m² in all" in text
     assert "Square tube 20×20×2 (S235): 1 piece, 40 mm in all" in text
     assert cut_list_csv(rows).splitlines()[1] == "plate,Sheet 2 mm,steel,40,20,1"
+
+
+def test_parts_of_one_stock_are_totaled_together_whether_or_not_they_name_its_material():
+    rows = [
+        CutRow("panel", CutPiece("Plywood 16 mm", "birch", 600, 400), 2),
+        CutRow("shelf", CutPiece("Plywood 16 mm", "", 500, 300), 3),
+        CutRow("tube", CutPiece("Tube", "S235", 500), 1),
+        CutRow("tube_b", CutPiece("Tube", "6060", 500), 1),
+        CutRow("tube_c", CutPiece("Tube", "", 500), 1),
+    ]
+    text = cut_list_text(rows)
+    assert "Plywood 16 mm (birch): 5 pieces" in text and "Plywood 16 mm:" not in text
+    assert (
+        "Tube (S235): 1 piece" in text and "Tube (6060): 1 piece" in text and "Tube: 1 piece" in text
+    )  # three materials
 
 
 def test_cut_list_totals_the_length_of_each_stock():

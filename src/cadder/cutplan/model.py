@@ -277,6 +277,14 @@ class GroupPlan:
         return "sheet" if isinstance(self.spec, SheetSpec) else "bar"
 
     @property
+    def noun(self) -> str:
+        """What its boards are called: ``"bar"``, ``"sheet"``, or ``"board"`` (a sheet with a thickness
+        given: a plank that parts are ripped from)."""
+        if isinstance(self.spec, SheetSpec):
+            return "board" if self.spec.thickness_mm is not None else "sheet"
+        return "bar"
+
+    @property
     def board_count(self) -> int:
         """How many bars or sheets are cut (from stock on hand and bought)."""
         return sum(count for _, count in self.boards)

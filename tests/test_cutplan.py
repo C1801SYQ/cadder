@@ -110,7 +110,7 @@ def test_stock_of_the_wrong_kind_is_a_problem():
         in plan(sheet, {"Ply 18 mm": BarSpec((BarLength(3000),))}).problems[0]
     )
     wrong = plan(_rows(("a", 500, 1)), {STOCK: SheetSpec((SheetSize(2400, 1200),))})
-    assert "its stock is sheet, but the parts are cut to length" in wrong.problems[0]
+    assert "its stock is a board, but a: its cross section is not known" in wrong.problems[0]
     mixed = [CutRow("a", CutPiece("X", "", 600, 400), 1), CutRow("b", CutPiece("X", "", 600), 1)]
     assert "some parts are cut to length and some from sheet" in plan(mixed, {}).problems[0]
 

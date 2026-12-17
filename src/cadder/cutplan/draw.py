@@ -24,6 +24,10 @@ _FOOTER = 10.0  # the space kept at the bottom for the page number
 #: pale fills for the parts, by number
 _COLORS = ("#cfe3f5", "#f5dcc4", "#d3ecd0", "#f2d0d8", "#e3dcf2", "#f4eec0", "#c9eceb", "#e6d9cf")
 _CUT_COLOR = "#c0392b"
+#: a sheet this much longer than wide is drawn as a long board (see ``_sheet_pages``)
+_LONG_BOARD = 6.0
+#: how tall a long board is drawn at least (mm)
+_BOARD_HEIGHT = 28.0
 _TITLE = 6.0
 _TEXT = 3.2
 _SMALL = 2.5
@@ -284,12 +288,18 @@ def draw_bar(drawing: SvgDrawing, left: float, top_y: float, bar: Bar, count: in
 
 
 def _shaped_piece(
-    drawing: SvgDrawing, x0: float, y0: float, scale: float, rings: Sequence[Sequence[tuple[float, float]]], fill: str
+    drawing: SvgDrawing,
+    x0: float,
+    y0: float,
+    scale: float,
+    vertical: float,
+    rings: Sequence[Sequence[tuple[float, float]]],
+    fill: str,
 ) -> None:
     """A piece in its true shape: ``rings`` (filled even-odd, from the lower left corner of its box at
     (``x0``, ``y0``) in the drawing's coordinates, ``scale`` sheet mm per mm)."""
     path = " ".join(
-        "M" + " L".join(f"{drawing.x(x0 + scale * x):g},{drawing.y(y0 + scale * y):g}" for x, y in ring) + " Z"
+        "M" + " L".join(f"{drawing.x(x0 + scale * x):g},{drawing.y(y0 + vertical * y):g}" for x, y in ring) + " Z"
         for ring in rings
     )
     drawing.raw(f'<path d="{path}" fill="{fill}" fill-rule="evenodd" stroke="#333" stroke-width="0.25"/>')
@@ -331,7 +341,6 @@ def _sheet_pages(group: GroupPlan, width: float, height: float, shapes: Mapping[
     longest = max(board.size.length_mm for board, _ in sheets)
     tallest = max(board.size.width_mm for board, _ in sheets)
     drawing_width = (width - 2 * _MARGIN) * 0.64
-    column = _MARGIN + drawing_width + 8
     drawings: list[SvgDrawing] = []
     for number, (board, count) in enumerate(sheets, 1):
         page = _Page(width, height)
@@ -339,13 +348,25 @@ def _sheet_pages(group: GroupPlan, width: float, height: float, shapes: Mapping[
         page.text(_MARGIN, _MARGIN + _TITLE, f"{group.title}: layout {number} of {len(sheets)}", _TITLE)
         grain = " · grain along the long side" if board.grain else ""
         grain += " · from stock on hand" if board.from_stock else ""
-        note = (
-            f"{count} × {mm(board.size.length_mm)} × {mm(board.size.width_mm)} mm · kerf {mm(board.kerf_mm)} mm{grain}"
-        )
-        page.text(_MARGIN, _MARGIN + _TITLE + 6, note, _SMALL)
+        size = f"{mm(board.size.length_mm)} × {mm(board.size.width_mm)}"
+        note = f"{count} × {size} mm · kerf {mm(board.kerf_mm)} mm{grain}"
         top = _MARGIN + _TITLE + 14
-        scale = min(drawing_width / longest, (page.bottom - top) / tallest)
-        draw_sheet(page.drawing, _MARGIN, height - top - board.size.width_mm * scale, board, scale, shapes)
+        # a long narrow board (a plank ripped into strips) takes the page's width, its width stretched to be
+        # legible, and the cuts go below it; a sheet takes the left of the page and the cuts the right
+        long_board = board.size.length_mm / board.size.width_mm > _LONG_BOARD
+        if long_board:
+            scale = (width - 2 * _MARGIN) / board.size.length_mm
+            stretch = max(scale, _BOARD_HEIGHT / board.size.width_mm)
+            drawn_height = stretch * board.size.width_mm
+            note += f" · its width is drawn {stretch / scale:.1f} times too large"
+            column, text_top, columns = _MARGIN, top + drawn_height + 12, 150
+        else:
+            scale = min(drawing_width / longest, (page.bottom - top) / tallest)
+            stretch = scale
+            column, text_top, columns = _MARGIN + drawing_width + 8, top, 64
+            drawn_height = scale * board.size.width_mm
+        page.text(_MARGIN, _MARGIN + _TITLE + 6, note, _SMALL)
+        draw_sheet(page.drawing, _MARGIN, height - top - drawn_height, board, scale, shapes, stretch)
         lines = [
             "Rip: along the sheet's long side. Crosscut: across it.",
             "Each cut divides the piece named; measure from its edge.",
@@ -361,12 +382,11 @@ def _sheet_pages(group: GroupPlan, width: float, height: float, shapes: Mapping[
             "",
         ]
         for step in sheet_steps(board):
-            wrapped = textwrap.wrap(step, 64, subsequent_indent="    ")
-            lines += wrapped
-        capacity = int((page.bottom - top) / 3.6)
-        page.text(column, top, "Cuts, in order", _TEXT + 0.6)
+            lines += textwrap.wrap(step, columns, subsequent_indent="    ")
+        capacity = int((page.bottom - text_top) / 3.6)
+        page.text(column, text_top, "Cuts, in order", _TEXT + 0.6)
         for index, line in enumerate(lines[:capacity]):
-            page.text(column, top + 6 + 3.6 * index, line, _SMALL)
+            page.text(column, text_top + 6 + 3.6 * index, line, _SMALL)
         rest = lines[capacity:]
         while rest:
             extra = _Page(width, height)
@@ -386,17 +406,20 @@ def draw_sheet(
     sheet: Sheet,
     scale: float,
     shapes: Mapping[int, Outline] | None = None,
+    y_scale: float | None = None,
 ) -> None:
     """One sheet with its lower left corner at (``left``, ``bottom``) in the drawing's own
     coordinates (y up): the outline, the pieces (number, size and, with grain, an arrow along it),
-    the offcuts and the numbered cuts. ``scale`` is sheet mm per sheet mm. A piece with a shape in
-    ``shapes`` (by its number) is drawn in that shape inside its box."""
+    the offcuts and the numbered cuts. ``scale`` is sheet mm per sheet mm, along the sheet's length
+    and, unless ``y_scale`` stretches it (for a long narrow board), across it. A piece with a shape
+    in ``shapes`` (by its number) is drawn in that shape inside its box."""
+    vertical = scale if y_scale is None else y_scale
 
     def at_x(x_mm: float) -> float:
         return left + scale * x_mm
 
     def at_y(y_mm: float) -> float:
-        return bottom + scale * y_mm
+        return bottom + vertical * y_mm
 
     drawing.rect(
         left, bottom, at_x(sheet.size.length_mm), at_y(sheet.size.width_mm), stroke("#333", 0.4, fill="#fafafa")
@@ -431,7 +454,7 @@ def draw_sheet(
             drawing.rect(x0, y0, x1, y1, stroke("#333", 0.25, fill=_color(piece.label)))
         else:
             drawing.rect(x0, y0, x1, y1, stroke("#aaa", 0.15, "1.5 1"))  # the box it is cut from
-            _shaped_piece(drawing, x0, y0, scale, shape.placed(piece.rotated), _color(piece.label))
+            _shaped_piece(drawing, x0, y0, scale, vertical, shape.placed(piece.rotated), _color(piece.label))
         smaller = min(x1 - x0, y1 - y0)
         middle_x, middle_y = (x0 + x1) / 2, (y0 + y1) / 2
         if smaller >= 4:

@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from cadder.cutlist import CutRow
+from cadder.cutlist import CutRow, stock_groups
 from cadder.cutplan.bars import UNIT, fill_on_hand, pack, units
 from cadder.cutplan.interlock import pack as interlock_pack
 from cadder.cutplan.inventory import Leftover, merge
@@ -32,6 +32,7 @@ from cadder.cutplan.model import (
 from cadder.cutplan.sheets import Box, Packed, cut_tree, pack_sheets
 from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec, StockSpec, find_spec
 from cadder.miters import Miter, joint_saving, kerf_at, orientations
+from cadder.part import CutPiece
 
 
 def plan(
@@ -46,28 +47,11 @@ def plan(
     which is cut first and never bought."""
     options = options or PlanOptions()
     labels = {id(row): number for number, row in enumerate(rows, 1)}
-    parts = tuple(
-        PartLine(
-            labels[id(row)],
-            row.part,
-            row.piece.stock,
-            row.piece.material,
-            row.piece.length_mm,
-            row.count,
-            row.piece.width_mm,
-            row.piece.start_miter,
-            row.piece.end_miter,
-            row.piece.outline,
-        )
-        for row in rows
-    )
+    pieces = {labels[id(row)]: row.piece for row in rows}  # as planned: a strip ripped from a board has a width
     problems: list[str] = []
     notes: list[str] = []
     groups: list[GroupPlan] = []
-    by_group: dict[tuple[str, str], list[CutRow]] = {}
-    for row in rows:
-        by_group.setdefault(row.group, []).append(row)
-    for (stock, material), members in by_group.items():
+    for (stock, material), members in stock_groups(rows).items():
         title = stock + (f" ({material})" if material else "")
         by_label = {labels[id(row)]: row for row in members}
         sheet_rows = [row.piece.width_mm is not None for row in members]
@@ -75,6 +59,19 @@ def plan(
             problems.append(f"{title}: some parts are cut to length and some from sheet")
             continue
         spec = _spec_for(catalog, stock, material, all(sheet_rows), options)
+        if spec is not None and isinstance(spec, SheetSpec) and not any(sheet_rows):
+            strips = {label: _strip(row, spec) for label, row in by_label.items()}
+            wrong = [f"{by_label[label].part}: {strip}" for label, strip in strips.items() if isinstance(strip, str)]
+            if wrong:
+                problems.append(f"{title}: its stock is a board, but " + "; ".join(wrong))
+                continue
+            by_label = {
+                label: replace(row, piece=strip)
+                for (label, row), strip in zip(by_label.items(), strips.values(), strict=True)
+                if not isinstance(strip, str)
+            }
+            pieces.update({label: row.piece for label, row in by_label.items()})
+            sheet_rows = [True] * len(members)
         if spec is None:
             problems.append(_missing(title, all(sheet_rows)))
         elif isinstance(spec, SheetSpec) != all(sheet_rows):
@@ -102,7 +99,43 @@ def plan(
                         f"{title}: {in_spec} of the stock on hand is `on_hand` in Project.stock, which a plan cannot "
                         "update: move it to the inventory file, or edit it there"
                     )
+    parts = tuple(
+        PartLine(
+            labels[id(row)],
+            row.part,
+            row.piece.stock,
+            row.piece.material,
+            row.piece.length_mm,
+            row.count,
+            pieces[labels[id(row)]].width_mm,
+            row.piece.start_miter,
+            row.piece.end_miter,
+            row.piece.outline,
+        )
+        for row in rows
+    )
     return CutPlan(name, parts, tuple(groups), tuple(problems), tuple(notes), options)
+
+
+#: how far a part's section may differ from the board's thickness and still be a strip of it (mm)
+_THICKNESS_TOLERANCE = 0.05
+
+
+def _strip(row: CutRow, spec: SheetSpec) -> CutPiece | str:
+    """A part cut to length, as a strip ripped from a board: the same length, and for width the
+    side of its section that is not the board's thickness (the larger one, if the thickness is not
+    given). The grain runs along the strip. Or why it cannot be one."""
+    small, middle = row.piece.section_mm
+    if middle <= 0:
+        return "its cross section is not known"
+    thickness = spec.thickness_mm if spec.thickness_mm is not None else small
+    if abs(small - thickness) <= _THICKNESS_TOLERANCE:
+        width = middle
+    elif abs(middle - thickness) <= _THICKNESS_TOLERANCE:
+        width = small
+    else:
+        return f"its section {small:g} × {middle:g} has no side that is the board's thickness {thickness:g}"
+    return replace(row.piece, width_mm=width, lengthwise=True)
 
 
 def _spec_for(

@@ -59,6 +59,9 @@ class SheetSpec:
     trim_mm: float = 0  #: squared off every edge of a new sheet (0: the edge is straight)
     grain: bool = False  #: pieces keep their x (the grain) along the sheet's length
     min_offcut_mm: float = 150  #: a leftover larger than this both ways is kept, not waste
+    #: for a board (a long narrow sheet, ``grain=True``) that parts cut to length are ripped from: its
+    #: thickness, so that a part's other side is the width of its strip (None: its smaller side)
+    thickness_mm: float | None = None
 
     def __post_init__(self) -> None:
         _check_sizes("sheet stock", self.kerf_mm, self.trim_mm, self.min_offcut_mm, len(self.sizes))
