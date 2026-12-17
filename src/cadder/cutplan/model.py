@@ -54,8 +54,13 @@ class Placement:
     part: str
     start_mm: float
     length_mm: float  #: long point to long point if an end is mitered
-    start_miter: Miter = NO_MITER
+    start_miter: Miter = NO_MITER  #: the ends as the piece lies in the bar (see ``orientation``)
     end_miter: Miter = NO_MITER
+    #: its start is shared with the end of the piece before: one cut makes both (interlocking miters)
+    joined: bool = False
+    #: ``""``: as modeled; ``"flipped"``: half a turn about the bar's axis, ``"reversed"``: end for
+    #: end, or both (only for stock that ``interlock``s)
+    orientation: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,6 +71,8 @@ class Cut:
     number: int
     at_mm: float
     angle_deg: float = 0.0
+    #: it ends the piece before and starts the next one (their faces are parallel)
+    shared: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,18 +90,35 @@ class Bar:
 
     @property
     def pieces_mm(self) -> float:
-        """The length of the pieces."""
-        return sum(placement.length_mm for placement in self.placements)
+        """The length of the pieces' material: each piece's length less half the setback of each of its
+        mitered ends (the wedge is not there), as a bar section's mean length."""
+        return sum(
+            placement.length_mm - (placement.start_miter.setback_mm + placement.end_miter.setback_mm) / 2
+            for placement in self.placements
+        )
+
+    @property
+    def wedge_mm(self) -> float:
+        """The wedges of mitered ends that no neighbor nests into (as a mean length): half the setback
+        of each end that does not share its cut with the next piece."""
+        total = 0.0
+        for index, placement in enumerate(self.placements):
+            if not placement.joined:
+                total += placement.start_miter.setback_mm / 2
+            if index + 1 == len(self.placements) or not self.placements[index + 1].joined:
+                total += placement.end_miter.setback_mm / 2
+        return total
 
     @property
     def kerf_total_mm(self) -> float:
         """What the cuts took away (the last one, of an offcut shorter than a kerf, took less)."""
-        return self.size.length_mm - 2 * self.trim_mm - self.pieces_mm - self.offcut_mm
+        return self.size.length_mm - 2 * self.trim_mm - self.pieces_mm - self.wedge_mm - self.offcut_mm
 
     @property
     def waste_mm(self) -> float:
-        """What is neither a piece, a kept offcut nor kerf: the trimmed ends and a short remainder."""
-        return 2 * self.trim_mm + (0 if self.reusable else self.offcut_mm)
+        """What is neither a piece, a kept offcut nor kerf: the trimmed ends, the wedges of mitered ends
+        and a short remainder."""
+        return 2 * self.trim_mm + self.wedge_mm + (0 if self.reusable else self.offcut_mm)
 
     @property
     def bought_amount(self) -> float:

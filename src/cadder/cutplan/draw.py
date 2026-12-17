@@ -208,10 +208,16 @@ def _cuts_text(bar: Bar) -> list[str]:
     """Where to cut, from the left end, as lines of text: ``"1: 780 · 2: 1 563 ..."``."""
     if not bar.cuts:
         return ["No cut: the piece is the whole bar"]
-    words = [
-        f"{cut.number}: {mm(cut.at_mm)}" + (f" ({cut.angle_deg:g}°)" if cut.angle_deg else "") for cut in bar.cuts
-    ]
+    words = []
+    for cut in bar.cuts:
+        notes = [*([f"{cut.angle_deg:g}°"] if cut.angle_deg else []), *(["shared"] if cut.shared else [])]
+        words.append(f"{cut.number}: {mm(cut.at_mm)}" + (f" ({', '.join(notes)})" if notes else ""))
     lines = ["Cut at (mm from the left end, on the waste side of the mark): "]
+    if any(cut.shared for cut in bar.cuts):
+        lines = [
+            "A shared cut ends a piece and starts the next (parallel faces): mark the long point of the first.",
+            *lines,
+        ]
     if any(cut.angle_deg for cut in bar.cuts):
         lines = ["A cut with an angle: mark its long point at the position and set the saw to the angle.", *lines]
     for word in words:

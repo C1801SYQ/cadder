@@ -73,6 +73,11 @@ class BarSpec:
     kerf_mm: float = 3.0
     trim_mm: float = 0  #: squared off each end of a new bar
     min_offcut_mm: float = 300  #: a leftover longer than this is kept, not waste
+    #: the section looks the same after a half turn about the bar's axis (a rectangular or round
+    #: tube, a flat bar) and the pieces are plain cuts (any holes come after): mitered pieces may then
+    #: be cut from either face, and neighbors with parallel faces share a cut and nest into each
+    #: other's wedge, which saves the section's width times the tangent of the angle per joint
+    interlock: bool = False
 
     def __post_init__(self) -> None:
         _check_sizes("bar stock", self.kerf_mm, self.trim_mm, self.min_offcut_mm, len(self.lengths))

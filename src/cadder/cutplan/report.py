@@ -201,7 +201,7 @@ def _group_dict(group: GroupPlan, part_id: Callable[[str], str]) -> dict[str, ob
 
 
 def _miter_dict(miter: Miter) -> dict[str, object]:
-    return {"angle_deg": miter.angle_deg, "side": miter.side}
+    return {"angle_deg": miter.angle_deg, "side": miter.side, "setback_mm": miter.setback_mm}
 
 
 def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, object]:
@@ -219,10 +219,15 @@ def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, 
                 "length_mm": placement.length_mm,
                 "start_miter": _miter_dict(placement.start_miter),
                 "end_miter": _miter_dict(placement.end_miter),
+                "joined": placement.joined,
+                "orientation": placement.orientation,
             }
             for placement in bar.placements
         ],
-        "cuts": [{"number": cut.number, "at_mm": cut.at_mm, "angle_deg": cut.angle_deg} for cut in bar.cuts],
+        "cuts": [
+            {"number": cut.number, "at_mm": cut.at_mm, "angle_deg": cut.angle_deg, "shared": cut.shared}
+            for cut in bar.cuts
+        ],
         "offcut_mm": bar.offcut_mm,
         "reusable": bar.reusable,
     }

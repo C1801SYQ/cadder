@@ -10,7 +10,7 @@ from cadder import cad
 from cadder.cad import cube, linear_extrude, polygon
 from cadder.cutlist import CutRow
 from cadder.cutplan import BarLength, BarSpec, plan, plan_dict, plan_pages, plan_text
-from cadder.miters import NO_MITER, Miter, describe, kerf_at
+from cadder.miters import NO_MITER, describe, kerf_at
 from cadder.part import CutPiece, Part, PartKind
 
 STOCK = "Flat bar 40×20"
@@ -34,7 +34,11 @@ def test_a_square_bar_has_square_ends():
 def test_a_trapezoid_is_mitered_at_both_ends_and_its_length_is_long_point_to_long_point():
     piece = _trapezoid(300).cut_piece()
     assert piece.length_mm == 300
-    assert piece.start_miter == Miter(45.0, 1) and piece.end_miter == Miter(45.0, 1)
+    assert (piece.start_miter.angle_deg, piece.start_miter.side) == (45.0, 1)
+    assert (piece.end_miter.angle_deg, piece.end_miter.side) == (45.0, 1)
+    assert (
+        piece.start_miter.setback_mm == pytest.approx(40) and piece.start_miter.plane == 1
+    )  # the section is 40 wide in y
     assert describe(piece.start_miter, piece.end_miter) == "45°/45°"
 
 
@@ -84,7 +88,10 @@ def test_mitered_pieces_take_a_cut_at_every_mitered_end_at_the_angle_with_the_wi
         (pytest.approx(1600 + kerf, abs=0.01), 45),
     ]
     assert bar.placements[1].start_mm == pytest.approx(800 + kerf, abs=0.01)
-    assert bar.pieces_mm + bar.kerf_total_mm + bar.offcut_mm == pytest.approx(3000)
+    # the pieces' material (760 each), the wedges of their four ends, two cuts' kerf, the offcut
+    assert bar.pieces_mm == pytest.approx(1520) and bar.wedge_mm == pytest.approx(80)
+    assert bar.kerf_total_mm == pytest.approx(2 * kerf, abs=0.02)
+    assert bar.pieces_mm + bar.wedge_mm + bar.kerf_total_mm + bar.offcut_mm == pytest.approx(3000)
 
 
 def test_square_pieces_beside_mitered_ones_keep_their_single_shared_cut():
@@ -113,7 +120,7 @@ def test_the_plan_says_the_miters_in_text_data_and_pages():
     assert "1:800[45°/45°]" in text and "kerf 3 mm (4.25 mm along the bar at the steepest miter)" in text
     data = json.loads(json.dumps(plan_dict(found)))
     piece = data["groups"][0]["boards"][0]["pieces"][0]
-    assert piece["start_miter"] == {"angle_deg": 45.0, "side": 1}
+    assert piece["start_miter"] == {"angle_deg": 45.0, "side": 1, "setback_mm": 40.0}
     assert data["groups"][0]["boards"][0]["cuts"][0]["angle_deg"] == 45.0
     assert data["parts"][0]["end_miter"]["angle_deg"] == 45.0
     pages = plan_pages(found)
