@@ -60,6 +60,8 @@ def test_assembly_scene_has_the_tree_and_moves_with_a_parameter(client):
     assert x_high != pytest.approx(x_low)
     parts = [node for node in _walk(data["root"]) if node["kind"] == "part"]
     assert all(node["part"] in data["parts"] for node in parts)
+    kinds = {node["path"]: data["parts"][node["part"]]["kind"] for node in parts}  # the tree's hardware filter
+    assert kinds["sled/screw_0"] == "purchased" and kinds["sled/cover"] == "printed"
     assert data["connections"] and all(len(c["own_frame"]) == 4 for c in data["connections"])
     assert data["boms"][""]["total"] == len(parts)
 

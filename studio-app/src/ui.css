@@ -287,8 +287,12 @@
 
 /* --- Checkbox -------------------------------------------------------------------------------- */
 .ui-checkbox {
+  justify-content: center; /* a column: the label, then the hint */
   min-height: var(--control-h-sm);
   font-size: var(--text-body);
+}
+.ui-checkbox::part(base) {
+  align-items: center;
 }
 .ui-checkbox::part(control) {
   width: var(--icon-sm);
@@ -300,8 +304,8 @@
 .ui-checkbox:hover::part(control) {
   border-color: var(--ink-muted);
 }
-.ui-checkbox[checked]::part(control),
-.ui-checkbox[indeterminate]::part(control) {
+/* one selector: the minifier joins a list into :is(), which may not hold ::part */
+.ui-checkbox:is(:state(checked), :state(indeterminate))::part(control) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
@@ -460,6 +464,12 @@
 }
 .ui-icon.reset {
   --icon: url("../design/icons/reset.svg");
+}
+.ui-icon.eye {
+  --icon: url("../design/icons/eye.svg");
+}
+.ui-icon.eye-off {
+  --icon: url("../design/icons/eye-off.svg");
 }
 .ui-icon.search {
   color: var(--ink-muted);

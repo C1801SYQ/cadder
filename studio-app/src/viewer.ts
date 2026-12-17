@@ -162,6 +162,7 @@ export class Viewer {
   private untouched = false; // fitted and not moved since: a resize fits again
   private selection = "";
   private highlight: Set<string> = new Set();
+  private hidden: ReadonlySet<string> = new Set(); // paths of parts not drawn
   private options: ViewOptions = {
     showHandles: true,
     showConnections: true,
@@ -288,6 +289,14 @@ export class Viewer {
     this.updateOverlay();
   }
 
+  /** Hide the parts at these node paths (a new set for every change). */
+  setHidden(paths: ReadonlySet<string>): void {
+    if (paths === this.hidden) return;
+    this.hidden = paths;
+    this.applyStyles();
+    this.updateOverlay();
+  }
+
   setOptions(options: Partial<ViewOptions>): void {
     const before = this.options;
     this.options = { ...this.options, ...options };
@@ -337,10 +346,11 @@ export class Viewer {
     return free / Math.max(1, height - this.insets[2]);
   }
 
-  /** Point the camera at the selection (or everything). */
+  /** Point the camera at the selection (or everything), leaving out what is not drawn. */
   fit(): void {
     const box = new THREE.Box3();
-    for (const mesh of this.selectedMeshes()) box.expandByObject(mesh);
+    for (const mesh of this.selectedMeshes()) if (mesh.visible) box.expandByObject(mesh);
+    if (box.isEmpty()) for (const mesh of this.meshes.values()) if (mesh.visible) box.expandByObject(mesh);
     if (box.isEmpty()) box.setFromObject(this.model);
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -428,7 +438,7 @@ export class Viewer {
     const anySelected = this.highlight.size > 0 || this.selection !== "";
     for (const [path, mesh] of this.meshes) {
       const selected = this.isSelected(path);
-      mesh.visible = !(this.options.isolate && anySelected && !selected);
+      mesh.visible = !this.hidden.has(path) && !(this.options.isolate && anySelected && !selected);
       this.applyEdges(mesh);
       mesh.material = selected
         ? this.materials.selected
@@ -461,6 +471,7 @@ export class Viewer {
     const data = this.data;
     if (!data) return;
     const node = findNode(data.root, this.selection);
+    if (node && [...walkParts(node)].every((part) => this.hidden.has(part.path))) return; // nothing to mark
     const size = this.markerSize();
     if (this.options.showConnections && node && (this.selection !== "" || node.kind === "part")) {
       for (const connection of data.connections) {

@@ -232,7 +232,7 @@ export function field(o: FieldOptions): TemplateResult {
 
 export type IconName =
   | "cadder-mark" | "chevron-down" | "close" | "connections" | "edges" | "fit" | "ghost" | "handles"
-  | "isolate" | "search" | "section-plane" | "settings" | "zoom-to-change" | "hardware" | "flip" | "look-from" | "more" | "reset";
+  | "isolate" | "search" | "section-plane" | "settings" | "zoom-to-change" | "hardware" | "flip" | "look-from" | "more" | "reset" | "eye" | "eye-off";
 
 /** An icon of design/icons, drawn in the text color (a CSS mask: `.ui-icon.<name>`). */
 export function icon(name: IconName, size: "sm" | "md" = "sm"): TemplateResult {
