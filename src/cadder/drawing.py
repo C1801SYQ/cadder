@@ -11,6 +11,7 @@ import itertools
 from collections.abc import Iterable, Sequence
 from io import BytesIO
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 #: Font of all text
 FONT = "Helvetica, Arial, sans-serif"
@@ -197,7 +198,7 @@ class SvgDrawing:
         turn = f' transform="rotate({-angle:g} {x:g} {y:g})"' if angle else ""
         self.raw(
             f'<text x="{x:g}" y="{y:g}" font-size="{size:g}" text-anchor="{anchor}" '
-            f'font-family="{FONT}" fill="{INK}"{turn}>{text}</text>'
+            f'font-family="{FONT}" fill="{INK}"{turn}>{escape(text)}</text>'
         )
 
     def to_svg(self) -> str:

@@ -97,6 +97,9 @@ class CutPiece:
     material: str  #: "" if the part names none
     length_mm: float  #: a cut part's length; a sheet part's longer side
     width_mm: float | None = None  #: a sheet part's shorter side (None: cut to length)
+    #: a sheet part's longer side is its x side in the output frame, which is along the grain
+    #: (:meth:`Part.cut_piece`); False: the grain runs along the shorter side
+    lengthwise: bool = True
 
     @property
     def size(self) -> str:
@@ -564,14 +567,21 @@ class Part(Component):
         outline its two longest sides and its thickness the shortest. The sides are the solid's
         own bounding box: exact on the OpenCASCADE backend (a round sheet, or one with holes, is not
         measured on its facets: the B-rep of a boolean result is built for it, and if that fails the
-        mesh is measured), the mesh's on PythonSCAD."""
+        mesh is measured), the mesh's on PythonSCAD.
+
+        A sheet part's x axis in the output frame is the grain direction (the cutting sheet's
+        long side), so ``lengthwise`` says whether its longer side is along the grain."""
         if not self.kind.cut:
             raise ValueError(f"part {self.name} is {self.kind}, not cut: it is on no cut list")
         from cadder import cad
 
-        small, middle, large = sorted(float(v) for v in cad.exact_size(self.print_solid()))
+        size_x, size_y, size_z = (float(v) for v in cad.exact_size(self.print_solid()))
+        small, middle, large = sorted((size_x, size_y, size_z))
         if self.kind is PartKind.SHEET:
-            return CutPiece(self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle)
+            lengthwise = size_x >= size_y - 1e-6  # a square sheet part may go either way
+            return CutPiece(
+                self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle, lengthwise=lengthwise
+            )
         return CutPiece(self.stock or f"Section {_mm(middle)} × {_mm(small)}", self._cut_material(), large)
 
     def _cut_material(self) -> str:

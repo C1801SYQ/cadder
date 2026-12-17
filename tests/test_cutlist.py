@@ -50,6 +50,17 @@ def test_a_round_sheet_is_measured_on_its_exact_outline_not_its_tessellation():
     assert piece.length_mm == pytest.approx(104, abs=1e-9) and piece.width_mm == pytest.approx(104, abs=1e-9)
 
 
+def test_a_sheet_part_knows_whether_its_longer_side_is_along_the_grain():
+    def sheet(x: float, y: float) -> CutPiece:
+        return Part(name="s", description="", builder=lambda: cube([x, y, 18]), kind=PartKind.SHEET).cut_piece()
+
+    along, across, square = sheet(600, 400), sheet(400, 600), sheet(500, 500)
+    assert (along.length_mm, along.width_mm, along.lengthwise) == (600, 400, True)
+    assert (across.length_mm, across.width_mm, across.lengthwise) == (600, 400, False)
+    assert square.lengthwise  # either way: it is not tied to the grain
+    assert AngleBar(30, 30, 3, 100).cut_piece().lengthwise  # cut stock: the default
+
+
 def test_cut_list_groups_the_assembly_s_cut_parts_by_stock():
     model = PROJECT.assemblies()["stack"].model()
     rows = cut_list(model)

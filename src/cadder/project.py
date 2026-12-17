@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     import typer
 
     from cadder.assembly import Assembly, AssemblyCheck, AssemblyNode, BondedCheck
+    from cadder.cutplan import StockSpec
     from cadder.drilling import DrilledBoard
     from cadder.freecad.model import FreeCadAssembly
     from cadder.ledger import IpnLedger
@@ -73,6 +74,7 @@ DEFAULT_OUTPUTS: Mapping[str, str] = {
     "stl": "stl",
     "plates": "plates",
     "cutlist": "cutlist",
+    "cutplan": "cutplan",
     "bom": "bom",
     "renders": "renders",
     "fem": "fem/results",
@@ -111,6 +113,9 @@ class Project:
     freecad_assemblies: _Registry[FreeCadAssembly] = _Registry(dict)
     #: boards with drilling templates (the ``drilling`` command; ``all`` writes them too)
     drilled_boards: _Registry[DrilledBoard] = _Registry(dict)
+    #: what stock is sold in, by the name the cut list gives it (``"Plywood 18 mm"``, or with
+    #: its material ``"Square tube 20×20×2 (S235)"``): ``SheetSpec`` and ``BarSpec`` (``cutplan``)
+    stock: _Registry[StockSpec] = _Registry(dict)
     #: design rules as ``(ok, message)`` pairs (``check`` and every export run them first)
     design_checks: Callable[[], Iterable[tuple[bool, str]]] | None = None
     #: key numbers printed by ``check``
