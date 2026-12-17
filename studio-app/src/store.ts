@@ -30,12 +30,18 @@ export interface Settings {
   showConnections: boolean;
   edges: boolean;
   ghost: boolean; // the rest of the scene faded while something is selected
+  listHardware: boolean; // list purchased parts in the tree (they are drawn either way)
   theme: Theme; // the color theme (theme.ts)
   ui: LayoutState; // the shell's layout (layout.ts)
 }
 
 const SETTINGS_KEY = "cadder-studio-settings";
-const DEFAULT_SETTINGS: Settings = { bedMm: null, heightMm: null, gapMm: 5, showHandles: true, showConnections: true, edges: false, ghost: false, theme: "system", ui: storedLayout() };
+const DEFAULT_SETTINGS: Settings = { bedMm: null, heightMm: null, gapMm: 5, showHandles: true, showConnections: true, edges: false, ghost: false, listHardware: true, theme: "system", ui: storedLayout() };
+
+/** Whether a node's parts are drawn: all of them, some, or none. */
+export type Visibility = "shown" | "partly" | "hidden";
+
+const NONE_HIDDEN: ReadonlySet<string> = new Set();
 
 export class Store extends EventTarget {
   project: ProjectData | null = null;
@@ -62,6 +68,8 @@ export class Store extends EventTarget {
   femJob: FemJobData = { state: "none" };
   /** The FEM picture shown large (a path in femFileUrl's terms), or null. */
   femPicture: { name: string; path: string; version: string; pictures: string[] } | null = null;
+  /** The hidden parts' node paths by assembly: kept while the page is open, replaced on every change. */
+  private hiddenParts = new Map<string, ReadonlySet<string>>();
   private femLoading = new Set<string>();
   private femPolling = false;
   private femEpoch = 0; // counts clearFem(): an answer asked for before is dropped
@@ -106,6 +114,42 @@ export class Store extends EventTarget {
     }
   }
 
+  /** The node paths of the parts hidden in the assembly shown. */
+  get hidden(): ReadonlySet<string> {
+    return (this.view.type === "assembly" && this.hiddenParts.get(this.view.name)) || NONE_HIDDEN;
+  }
+
+  /** How many of the scene's parts are hidden. */
+  hiddenCount(): number {
+    return this.scene && this.hidden.size ? partPaths(this.scene.root).filter((path) => this.hidden.has(path)).length : 0;
+  }
+
+  visibility(node: NodeData): Visibility {
+    if (!this.hidden.size) return "shown";
+    const paths = partPaths(node);
+    const hidden = paths.filter((path) => this.hidden.has(path)).length;
+    return hidden === 0 ? "shown" : hidden === paths.length ? "hidden" : "partly";
+  }
+
+  /** Hide a node's parts in the 3D view; show them if they are all hidden. */
+  toggleHidden(node: NodeData): void {
+    if (this.view.type !== "assembly") return;
+    const hidden = new Set(this.hidden);
+    const show = this.visibility(node) === "hidden";
+    for (const path of partPaths(node)) {
+      if (show) hidden.delete(path);
+      else hidden.add(path);
+    }
+    this.hiddenParts.set(this.view.name, hidden);
+    this.changed();
+  }
+
+  /** Show every part of the assembly shown again. */
+  showAll(): void {
+    if (this.view.type === "assembly") this.hiddenParts.delete(this.view.name);
+    this.changed();
+  }
+
   highlightPart(partId: string | null): void {
     this.highlight = new Set();
     if (partId && this.scene) {
@@ -137,8 +181,13 @@ export class Store extends EventTarget {
 
   /** The selected node of the current scene. */
   selectedNode(): NodeData | null {
+    return this.nodeAt(this.selection);
+  }
+
+  /** The current scene's node at a path ("" is the root). */
+  nodeAt(path: string): NodeData | null {
     if (!this.scene) return null;
-    for (const node of walk(this.scene.root)) if (node.path === this.selection) return node;
+    for (const node of walk(this.scene.root)) if (node.path === path) return node;
     return null;
   }
 
@@ -416,6 +465,11 @@ function partScene(info: PartInfo): SceneData {
 export function* walk(node: NodeData): Generator<NodeData> {
   yield node;
   for (const child of node.children ?? []) yield* walk(child);
+}
+
+/** The paths of the parts in a node (its own, if it is a part). */
+function partPaths(node: NodeData): string[] {
+  return [...walk(node)].filter((n) => n.kind === "part").map((n) => n.path);
 }
 
 /** The parent path of a node ("" for the root's children). */

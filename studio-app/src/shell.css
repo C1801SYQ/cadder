@@ -158,7 +158,8 @@
 }
 .panel.collapsed .panel-body,
 .panel.collapsed .panel-actions,
-.panel.collapsed .panel-filter {
+.panel.collapsed .panel-filter,
+.panel.collapsed .tree-options {
   display: none;
 }
 .panel:not(.collapsed) .panel-title.chip-title {
@@ -186,6 +187,18 @@
 .panel-filter {
   --wa-form-control-height: var(--control-h-sm);
   --wa-form-control-border-radius: var(--radius-md);
+}
+
+/* the row under it: what the tree lists, and "Show all" while parts are hidden */
+.tree-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex: none;
+  min-height: var(--control-h-sm);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 /* --- The narrow column: one column on the right, the divider between its panels -------------------- */

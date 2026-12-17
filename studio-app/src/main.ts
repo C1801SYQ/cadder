@@ -24,7 +24,7 @@ import { renderInfo } from "./info";
 import { label } from "./labels";
 import { ShellLayout } from "./layout";
 import { columnToggles, divider } from "./shell";
-import { button, collapseButton, dock, dockButton, type DockButton, dockGroup, dockMore, field, iconButton, message, segmented, slider } from "./ui";
+import { button, checkbox, collapseButton, dock, dockButton, type DockButton, dockGroup, dockMore, field, iconButton, message, segmented, slider } from "./ui";
 import { parentPath, Store, type Theme } from "./store";
 import "./theme";
 import { type Badges, renderTree, type TreeState } from "./tree";
@@ -127,6 +127,7 @@ class CadderStudio extends LitElement {
         this.shownScene = store.scene;
         this.shownView = view;
       }
+      viewer.setHidden(store.hidden);
       viewer.setSelection(store.selection, store.highlight);
     }
     const node = store.selectedNode();
@@ -197,6 +198,16 @@ class CadderStudio extends LitElement {
       else store.show({ type: "assembly", name: assembly });
     } else if (path !== undefined) store.select(path);
     else if (part !== undefined) store.show({ type: "part", id: part });
+  }
+
+  /** H on a tree row hides its node in the 3D view, or shows it again. */
+  private treeKey(event: KeyboardEvent): void {
+    if (event.key.toLowerCase() !== "h" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const path = (event.target as HTMLElement).dataset?.node;
+    const node = path === undefined ? null : this.store.nodeAt(path);
+    if (!node) return;
+    event.preventDefault();
+    this.store.toggleHidden(node);
   }
 
   private treeExpanded(event: Event, open: boolean): void {
@@ -273,8 +284,10 @@ class CadderStudio extends LitElement {
               ><span slot="start" class="ui-icon search" aria-hidden="true"></span></wa-input>
               ${collapseButton("Project tree", treeFolded, () => layout.toggleTree(), "left")}
             </div>
+            ${this.renderTreeOptions()}
             <div
               class="panel-body tree-scroll"
+              @keydown=${(e: KeyboardEvent) => this.treeKey(e)}
               @wa-selection-change=${(e: Event) => this.treeSelected(e)}
               @wa-expand=${(e: Event) => this.treeExpanded(e, true)}
               @wa-collapse=${(e: Event) => this.treeExpanded(e, false)}
@@ -303,6 +316,18 @@ class CadderStudio extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  /** Under the tree's filter: whether it lists hardware, and the way back from hidden parts. */
+  private renderTreeOptions(): TemplateResult {
+    const store = this.store;
+    const hidden = store.hiddenCount();
+    return html`<div class="tree-options">
+      ${checkbox("List hardware", store.settings.listHardware, (listHardware) => store.updateSettings({ listHardware }))}
+      ${hidden
+        ? button(`Show all (${hidden})`, { kind: "ghost", small: true, title: "Show the hidden parts again", onClick: () => store.showAll() })
+        : nothing}
+    </div>`;
   }
 
   /** The Changes tab's diff, marked in the tree: changed parts, assemblies and nodes. */

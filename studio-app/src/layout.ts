@@ -178,7 +178,8 @@ export class ShellLayout {
     const tree = host.querySelector<HTMLElement>(".shell .panel.tree");
     const body = tree?.querySelector<HTMLElement>(".panel-body");
     const head = tree?.querySelector<HTMLElement>(".panel-head");
-    const content = body && head ? head.offsetHeight + body.scrollHeight + 2 : low;
+    const options = tree?.querySelector<HTMLElement>(".tree-options");
+    const content = body && head ? head.offsetHeight + (options?.offsetHeight ?? 0) + body.scrollHeight + 2 : low;
     return Math.max(low, Math.min(content, tokenNumber(this.shareToken) * column, room));
   }
 

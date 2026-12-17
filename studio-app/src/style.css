@@ -470,6 +470,32 @@ body.report cadder-changes {
 .tree wa-tree-item:not([aria-disabled="true"])::part(item):hover {
   background: var(--surface-hover);
 }
+.tree wa-tree-item::part(label) {
+  flex: 1;
+  min-width: 0;
+}
+/* the eye at the row's end: quiet while the node is shown, the row muted when it is hidden */
+.tree .row-eye {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.tree .row-eye:hover {
+  color: var(--ink);
+}
+.tree wa-tree-item[data-visibility="hidden"] > .node {
+  opacity: 0.55;
+}
 .tree wa-tree-item[selected]::part(item) {
   background: var(--accent-soft);
 }

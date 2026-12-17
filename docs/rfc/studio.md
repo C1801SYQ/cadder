@@ -468,7 +468,8 @@ identical screws and wheels).
   requests, run in the worker), `scene.py` (JSON and mesh encoding).
 - The page: tree (assemblies expanded into their nodes, parts, search), three.js view (click
   picks the deepest node, again or alt-click its parent; fit, sections, edges, ghost,
-  isolate; the selection's handle triads and connection markers), information panel,
+  isolate, and an eye on each tree row that hides its parts; "List hardware" keeps purchased
+  parts out of the tree but in the view; the selection's handle triads and connection markers), information panel,
   parameter sliders; view and selection in the URL hash, settings in `localStorage`.
 
 ### 5.2 Front-end stack (G3, G6)

@@ -1,6 +1,6 @@
 // Keyboard and focus check of the studio shell: presses real keys through the Chrome DevTools
 // protocol (no Playwright needed) and prints PASS or FAIL per behavior (tab order, the dock, the
-// tree, the divider, the radiogroups, the Settings popover, the phone More menu).
+// tree with its eyes and hardware filter, the divider, the radiogroups, the Settings popover, the phone More menu).
 //
 //   cadder studio --port 8767 --no-open     (in a project, e.g. tests/fixture with PYTHONPATH=src)
 //   STUDIO_URL=http://127.0.0.1:8767/ node scripts/keyboard-check.mjs
@@ -109,6 +109,33 @@ await press("Enter"); const selected = await ev("document.querySelector('wa-tree
 check("tree Enter selects", /rail/.test(selected || ""), selected);
 const ringInfo = await ev("(()=>{const e=__ae();return getComputedStyle(e).getPropertyValue('--wa-focus-ring-offset')})()");
 check("tree focus-ring offset is inside (-2px)", ringInfo.trim() === "-2px", ringInfo);
+
+// ---- 3b. hiding parts, and the hardware filter (the sled holds a cover and two screws)
+const row = (path) => `document.querySelector('wa-tree-item[data-node="${path}"]')`;
+const visibility = (path) => ev(`${row(path)}?.dataset.visibility`);
+const showAll = "[...document.querySelectorAll('.tree-options wa-button')].find(e=>e.textContent.trim().startsWith('Show all'))";
+const clickOn = async (element) => {
+  const at = await ev(`(()=>{const r=${element}.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+  await sleep(300);
+};
+await open("#/assembly/slide/sled/cover", 1440, 900);
+await ev(`${row("sled/cover")}.focus()`);
+await press("h");
+check("tree H hides the part", (await visibility("sled/cover")) === "hidden" && (await visibility("sled")) === "partly", `${await visibility("sled/cover")} in ${await visibility("sled")}`);
+await press("h");
+check("tree H shows it again", (await visibility("sled/cover")) === "shown" && (await visibility("sled")) === "shown");
+await clickOn(`${row("sled")}.querySelector(":scope > .row-eye")`);
+check("an assembly's eye hides all its parts", (await visibility("sled/cover")) === "hidden" && (await visibility("sled/screw_0")) === "hidden" && (await visibility("rail")) === "shown");
+check("the eye leaves the selection alone", (await ev("location.hash")) === "#/assembly/slide/sled/cover", await ev("location.hash"));
+await clickOn(`${row("sled/cover")}.querySelector(":scope > .row-eye")`);
+check("a part of a hidden assembly can be shown alone", (await visibility("sled/cover")) === "shown" && (await visibility("sled")) === "partly");
+await clickOn(showAll);
+check("Show all shows everything and goes away", (await visibility("")) === "shown" && !(await ev(`!!${showAll}`)));
+await clickOn("document.querySelector('.tree-options wa-checkbox')");
+check("List hardware off: the screws leave the tree, not the view", !(await ev(`!!${row("sled/screw_0")}`)) && (await ev(`!!${row("sled/cover")}`)) && (await visibility("sled")) === "shown");
+await ev("location.reload()"); await sleep(4500);
+check("List hardware is remembered", !(await ev(`!!${row("sled/screw_0")}`)) && (await ev(`!!${row("sled/cover")}`)));
 
 // ---- 4. divider
 await open("#/assembly/slide/sled/cover", 1024, 720);
