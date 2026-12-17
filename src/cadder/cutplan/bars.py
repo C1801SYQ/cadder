@@ -56,6 +56,24 @@ def pack(sizes: Sequence[int], capacity: int, effort: int = 100, seed: int = 0) 
     return [sorted(bin_, key=lambda index: (-sizes[index], index)) for bin_ in best]
 
 
+def fill_on_hand(sizes: Sequence[int], capacities: Sequence[int]) -> tuple[Bins, list[int]]:
+    """Pieces of ``sizes`` into bins of their own ``capacities`` (bars already there), the largest
+    piece first into the tightest bin that holds it: the bins (aligned with ``capacities``, empty
+    ones kept) and the indices of the pieces that fit none."""
+    bins: Bins = [[] for _ in capacities]
+    room = list(capacities)
+    rest = []
+    for index in sorted(range(len(sizes)), key=lambda piece: (-sizes[piece], piece)):
+        fitting = [slot for slot, left in enumerate(room) if left >= sizes[index]]
+        if not fitting:
+            rest.append(index)
+            continue
+        slot = min(fitting, key=lambda candidate: (room[candidate] - sizes[index], candidate))
+        bins[slot].append(index)
+        room[slot] -= sizes[index]
+    return bins, sorted(rest)
+
+
 def _quality(bins: Bins, sizes: Sequence[int]) -> tuple[int, int]:
     """Smaller is better: fewer bins, then more of the free space gathered in one (the sum of the
     squares of the loads is larger)."""

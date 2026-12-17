@@ -103,6 +103,14 @@ def _summary_pages(plan: CutPlan, width: float, height: float) -> list[SvgDrawin
             sheet.text(_MARGIN, top, f"{group.title}: {shares(group)}; kerf {mm(group.spec.kerf_mm)} mm")
             top += 5
         top += 4
+    if plan.stock_used():
+        sheet.text(_MARGIN, top, "Cut from stock on hand", 4.5)
+        top += 6
+        for line in plan.stock_used():
+            title = line.stock + (f" ({line.material})" if line.material else "")
+            sheet.text(_MARGIN, top, f"{line.count} × {line.size} mm  {title}")
+            top += 5
+        top += 4
     for heading, items in (("Problems", plan.problems), ("Notes", plan.notes)):
         if items:
             sheet.text(_MARGIN, top, heading, 4.5)
@@ -212,7 +220,8 @@ def draw_bar(drawing: SvgDrawing, left: float, top_y: float, bar: Bar, count: in
     height = 14.0
     strip_top = top_y - 8 - 5
     strip_bottom = strip_top - height
-    heading = f"{count} × {mm(bar.size.length_mm)} mm" + (f"   offcut {mm(bar.offcut_mm)}" if bar.offcut_mm else "")
+    heading = f"{count} × {mm(bar.size.length_mm)} mm" + ("  (from stock)" if bar.from_stock else "")
+    heading += f"   offcut {mm(bar.offcut_mm)}" if bar.offcut_mm else ""
     drawing.text(left, top_y - 4, heading, size=_TEXT + 0.6)
     outline = stroke("#333", 0.3, fill="#f4f4f4")
     drawing.rect(left, strip_bottom, left + scale * bar.size.length_mm, strip_top, outline)
@@ -266,6 +275,7 @@ def _sheet_pages(group: GroupPlan, width: float, height: float) -> list[SvgDrawi
         drawings.append(page.drawing)
         page.text(_MARGIN, _MARGIN + _TITLE, f"{group.title}: layout {number} of {len(sheets)}", _TITLE)
         grain = " · grain along the long side" if board.grain else ""
+        grain += " · from stock on hand" if board.from_stock else ""
         note = (
             f"{count} × {mm(board.size.length_mm)} × {mm(board.size.width_mm)} mm · kerf {mm(board.kerf_mm)} mm{grain}"
         )

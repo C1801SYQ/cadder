@@ -71,9 +71,15 @@ def plan_text(plan: CutPlan) -> str:
             lines.append(f"  {line.count} × {line.size} mm  {title}{price}")
         if plan.total_cost is not None:
             lines.append(f"  Total {mm(plan.total_cost)}")
+        if plan.stock_used():
+            lines.append("From stock on hand:")
+            for line in plan.stock_used():
+                title = line.stock + (f" ({line.material})" if line.material else "")
+                lines.append(f"  {line.count} × {line.size} mm  {title}")
     for group in plan.groups:
         unit = f"{group.kind}{'s' if group.board_count != 1 else ''}"
-        lines += ["", f"{group.title}: {group.board_count} {unit}, kerf {mm(group.spec.kerf_mm)} mm"]
+        stock = f" ({group.from_stock_count} from stock)" if group.from_stock_count else ""
+        lines += ["", f"{group.title}: {group.board_count} {unit}{stock}, kerf {mm(group.spec.kerf_mm)} mm"]
         lines.append(f"  {shares(group)}")
         lines += [_board_line(board, count) for board, count in group.boards]
     if plan.problems:
@@ -84,16 +90,17 @@ def plan_text(plan: CutPlan) -> str:
 
 
 def _board_line(board: Bar | Sheet, count: int) -> str:
+    origin = " [stock]" if board.from_stock else ""
     if isinstance(board, Bar):
         pieces = " + ".join(f"{placement.label}:{mm(placement.length_mm)}" for placement in board.placements)
         leftover = f"{'keep' if board.reusable else 'waste'} {mm(board.offcut_mm)}"
-        return f"  {count:>3} × {mm(board.size.length_mm)}: {pieces}  ({leftover})"
+        return f"  {count:>3} × {mm(board.size.length_mm)}{origin}: {pieces}  ({leftover})"
     pieces = " + ".join(
         f"{placement.label}:{mm(placement.length_mm)}×{mm(placement.width_mm)}" for placement in board.placements
     )
     kept = [f"{mm(offcut.length_mm)}×{mm(offcut.width_mm)}" for offcut in board.offcuts if offcut.reusable]
     return (
-        f"  {count:>3} × {mm(board.size.length_mm)}×{mm(board.size.width_mm)}: {pieces}  "
+        f"  {count:>3} × {mm(board.size.length_mm)}×{mm(board.size.width_mm)}{origin}: {pieces}  "
         f"({len(board.cuts)} cuts; keep {', '.join(kept) if kept else 'nothing'})"
     )
 
@@ -145,6 +152,16 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
             }
             for line in plan.purchase()
         ],
+        "stock_used": [
+            {
+                "stock": line.stock,
+                "material": line.material,
+                "length_mm": line.length_mm,
+                "width_mm": line.width_mm,
+                "count": line.count,
+            }
+            for line in plan.stock_used()
+        ],
         "groups": [_group_dict(group, part_id) for group in plan.groups],
     }
 
@@ -168,6 +185,7 @@ def _group_dict(group: GroupPlan, part_id: Callable[[str], str]) -> dict[str, ob
 def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, object]:
     return {
         "count": count,
+        "from_stock": bar.from_stock,
         "length_mm": bar.size.length_mm,
         "price": bar.size.price,
         "trim_mm": bar.trim_mm,
@@ -189,6 +207,7 @@ def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, 
 def _sheet_dict(sheet: Sheet, count: int, part_id: Callable[[str], str]) -> dict[str, object]:
     return {
         "count": count,
+        "from_stock": sheet.from_stock,
         "length_mm": sheet.size.length_mm,
         "width_mm": sheet.size.width_mm,
         "price": sheet.size.price,

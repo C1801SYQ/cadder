@@ -287,7 +287,7 @@ Pages are A4 landscape by default (`--paper a4|a3|letter`), with a scale chosen 
 
 ```
 cadder cutplan ASSEMBLY [--out DIR] [--paper a4|a3|letter] [--kerf MM] [--seed N]
-                        [--effort RESTARTS] [--default-sheet LxW] [--default-bar L] [--json]
+                        [--effort RESTARTS] [--strips] [--default-sheet LxW] [--default-bar L] [--json]
 ```
 
 `--kerf` overrides every spec's kerf (a quick "what if the saw is thinner"); `--json` prints the
@@ -328,7 +328,10 @@ sizes, not appearance); I review them by eye once per phase.
 | 0 | `SvgDrawing.text` escaping; `CutPiece.lengthwise`; `Project.stock` registry and `DEFAULT_OUTPUTS["cutplan"]` | tests; no behavior change for `cutlist` |
 | 1 | **Bars** end to end (done 2026-12-17): specs, 1D packer, `CutPlan`, text, CSV, JSON, bar pages and the buy page of the PDF, the command | a fixture project's tubes give a plan and a PDF I have looked at |
 | 2 | **Sheets** (done 2026-12-17): guillotine packer, grain, cut tree and sequence, sheet pages | the properties of §9 hold on random inputs |
-| 3 | Multiple sizes and prices, `on_hand` leftovers (an offcut of one plan feeds a later one), staged cuts (`--stages 2` for a table saw: rip, then crosscut), mitered bar ends (a miter takes extra length), the true outline of a non-rectangular sheet part drawn (and, later, nested), the studio's cut-plan section (§6a: three endpoints, an assembly-panel section, a click on a piece selects its part) | each on request |
+| 3a | **Stock on hand and mixed sizes** (done 2026-12-17): `on_hand` bars and sheets are cut first and not bought (they are listed apart); a sheet with few pieces is cut from a cheaper, smaller size of the stock | tests |
+| 3b | **Strips** (done 2026-12-17; `--strips`, not `--stages 2`): rips across the whole sheet, crosscuts of each strip, trims to width: three stages, because a piece narrower than its strip needs a trim; for a table saw with a crosscut sled | the stage pattern is tested on random layouts |
+| 3c | Mitered bar ends (a miter takes extra length); the true outline of a non-rectangular sheet part drawn (and, later, nested); offcuts of a plan fed back as `on_hand` | each on request |
+| 3d | The studio's cut-plan section (§6a: three endpoints, an assembly-panel section, a click on a piece selects its part) | on request |
 
 ## 11. Decisions I need from the project owner
 

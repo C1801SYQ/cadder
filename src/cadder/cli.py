@@ -632,6 +632,9 @@ def _cutplan_command(
     default_sheet: Annotated[
         str | None, typer.Option(help="Size (LENGTHxWIDTH, mm) of sheets for stock that Project.stock does not list.")
     ] = None,
+    strips: Annotated[
+        bool, typer.Option(help="Cut sheets in strips: rip across the sheet, crosscut each strip, trim to width.")
+    ] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print the plan as JSON and write nothing.")] = False,
 ) -> None:
     """Plan how to cut an assembly's parts from stock: what to buy and how to cut it.
@@ -663,7 +666,7 @@ def _cutplan_command(
     except ValueError as error:
         raise typer.BadParameter(str(error)) from None
     options = PlanOptions(
-        kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar, default_sheet_mm=sheet_size
+        kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar, default_sheet_mm=sheet_size, strips=strips
     )
     found = plan(cut_list(assemblies[assembly].model()), project.stock(), options, assembly)
     if as_json:

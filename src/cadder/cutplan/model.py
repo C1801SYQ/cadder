@@ -21,6 +21,9 @@ class PlanOptions:
     effort: int = 100  #: restarts of the search (not a time: the plan must not depend on the machine)
     default_bar_mm: float | None = None  #: the length of bars for bar stock without a spec
     default_sheet_mm: tuple[float, float] | None = None  #: the size (longer side first) of sheets without a spec
+    #: cut sheets in strips only: rip the sheet across its whole length, crosscut each strip, trim to
+    #: width (a table saw with a crosscut sled), instead of any order of cuts through the whole sheet
+    strips: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,7 @@ class Bar:
     cuts: tuple[Cut, ...]
     offcut_mm: float  #: what is left after the last cut
     reusable: bool  #: the offcut is long enough to keep
+    from_stock: bool = False  #: a bar already in the workshop (``BarLength.on_hand``), not bought
 
     @property
     def pieces_mm(self) -> float:
@@ -173,6 +177,7 @@ class Sheet:
     placements: tuple[SheetPlacement, ...]
     cuts: tuple[SheetCut, ...]
     offcuts: tuple[Offcut, ...]
+    from_stock: bool = False  #: a sheet already in the workshop (``SheetSize.on_hand``), not bought
 
     @property
     def bought_amount(self) -> float:
@@ -227,8 +232,13 @@ class GroupPlan:
 
     @property
     def board_count(self) -> int:
-        """How many bars or sheets are bought."""
+        """How many bars or sheets are cut (from stock on hand and bought)."""
         return sum(count for _, count in self.boards)
+
+    @property
+    def from_stock_count(self) -> int:
+        """How many of them are already in the workshop."""
+        return sum(count for board, count in self.boards if board.from_stock)
 
 
 @dataclass(frozen=True)
@@ -269,23 +279,31 @@ class CutPlan:
     options: PlanOptions = PlanOptions()
 
     def purchase(self) -> list[PurchaseLine]:
-        """The stock to buy, by stock and size."""
+        """The stock to buy, by stock and size (not what is cut from stock on hand)."""
+        return self._lines(from_stock=False)
+
+    def stock_used(self) -> list[PurchaseLine]:
+        """The stock on hand that is used, by stock and size (``price`` ``None``: it is not bought)."""
+        return self._lines(from_stock=True)
+
+    def _lines(self, from_stock: bool) -> list[PurchaseLine]:
         lines = []
         for group in self.groups:
             counts: Counter[BarLength | SheetSize] = Counter()
             for board, count in group.boards:
-                counts[board.size] += count
+                if board.from_stock == from_stock:
+                    counts[board.size] += count
             for size, count in sorted(counts.items(), key=lambda item: (item[0].length_mm, _width(item[0]))):
-                lines.append(
-                    PurchaseLine(group.stock, group.material, size.length_mm, _width(size) or None, count, size.price)
-                )
+                width = _width(size) or None
+                price = None if from_stock else size.price
+                lines.append(PurchaseLine(group.stock, group.material, size.length_mm, width, count, price))
         return lines
 
     @property
     def total_cost(self) -> float | None:
         """The price of everything to buy; ``None`` if some stock has no price."""
         costs = [line.cost for line in self.purchase()]
-        return None if not costs or any(cost is None for cost in costs) else sum(c for c in costs if c is not None)
+        return None if any(cost is None for cost in costs) else sum(c for c in costs if c is not None)
 
 
 def _width(size: BarLength | SheetSize) -> float:

@@ -63,8 +63,8 @@ def test_boxes_and_free_rectangles_tile_every_sheet_exactly(seed):
         for _ in range(40)
     ]
     sheets = pack_sheets(items, (width, height), effort=20, seed=seed)
-    assert sorted(box.index for boxes in sheets for box in boxes) == list(range(len(items)))
-    for boxes in sheets:
+    assert sorted(box.index for sheet in sheets for box in sheet.boxes) == list(range(len(items)))
+    for boxes in (sheet.boxes for sheet in sheets):
         cuts, free = cut_tree((0, 0, width, height), boxes)
         assert sum(b.width * b.height for b in boxes) + sum(w * h for _, _, w, h in free) == width * height
         for first in boxes:

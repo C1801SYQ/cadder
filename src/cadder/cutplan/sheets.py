@@ -51,33 +51,58 @@ class CutNode:
     region: Rect
 
 
-def pack_sheets(items: Sequence[Item], region: tuple[int, int], effort: int = 100, seed: int = 0) -> list[list[Box]]:
-    """The items packed into as few ``region`` (width, height) sheets as the search finds, then with
-    the fewest cuts (rips first), then with the free space gathered on few sheets; per sheet, its boxes.
-    ``effort`` is the number of seeded random placements tried after the fixed ones."""
-    width, height = region
+@dataclass(frozen=True)
+class Packed:
+    """A sheet of the packing: its boxes, its ``region`` (width, height) and, if it is one of the
+    sheets given as ``ready``, which (an index into them)."""
+
+    boxes: list[Box]
+    region: tuple[int, int]
+    ready: int | None = None
+
+
+def pack_sheets(
+    items: Sequence[Item],
+    region: tuple[int, int],
+    effort: int = 100,
+    seed: int = 0,
+    ready: Sequence[tuple[int, int]] = (),
+    strips: bool = False,
+) -> list[Packed]:
+    """The items packed into as few new ``region`` (width, height) sheets as the search finds, then
+    with the fewest cuts (rips first), then with the free space gathered on few sheets. ``ready``
+    are sheets already there (regions of their own): they are filled first and cost nothing, and
+    the ones left empty are not returned. ``strips``: only layouts of rips across the whole sheet,
+    crosscuts of each strip, and trims to width, which is how a table saw with a crosscut sled
+    cuts. ``effort`` is the number of seeded random placements tried after the fixed ones."""
     for item_width, item_height, may_turn in items:
-        if not _fits(item_width, item_height, may_turn, width, height):
+        if not any(_fits(item_width, item_height, may_turn, *where) for where in (region, *ready)):
             raise ValueError("an item is larger than the sheet")
     if not items:
         return []
     decreasing = [_decreasing(items, measure) for measure in _MEASURES]
-    best: list[list[Box]] | None = None
-    best_key: tuple[int, int, int, int] | None = None
-    candidates = [(order, place, split) for place in _PLACES for split in _SPLITS for order in decreasing]
     generator = random.Random(seed)
+    orders = list(decreasing)
     for _ in range(effort):
         order = list(generator.choice(decreasing))
         for _ in range(max(1, len(order) // 6)):
             first = generator.randrange(len(order))
             second = min(len(order) - 1, first + generator.randrange(1, 4))
             order[first], order[second] = order[second], order[first]
-        candidates.append((order, generator.choice(_PLACES), generator.choice(_SPLITS)))
-    for order, place, split in candidates:
-        found = _run(items, width, height, order, place, split)
-        key = _key(found, width, height, best_key)
-        if key is not None and (best_key is None or key < best_key):
-            best, best_key = found, key
+        orders.append(order)
+    best: list[Packed] | None = None
+    best_key: tuple[int, int, int, int, int] | None = None
+    for position, order in enumerate(orders):
+        if strips:
+            runs = [_run_strips(items, region, ready, order)]
+        elif position < len(decreasing):  # every placement and split rule on the sorted orders
+            runs = [_run(items, region, ready, order, place, split) for place in _PLACES for split in _SPLITS]
+        else:
+            runs = [_run(items, region, ready, order, generator.choice(_PLACES), generator.choice(_SPLITS))]
+        for found in runs:
+            key = _key(found, best_key, strips)
+            if key is not None and (best_key is None or key < best_key):
+                best, best_key = found, key
     assert best is not None
     return best
 
@@ -89,17 +114,18 @@ def _fits(item_width: int, item_height: int, may_turn: bool, width: int, height:
 
 
 def _key(
-    sheets: Sequence[Sequence[Box]], width: int, height: int, bound: tuple[int, int, int, int] | None
-) -> tuple[int, int, int, int] | None:
-    """Smaller is better: the sheets, the cuts, the sheets that start with a crosscut instead of a
-    rip, then the free space gathered on few sheets (the sum of the squares of what is used).
-    ``None`` if it cannot beat ``bound``, which spares the cuts' count."""
-    if bound is not None and len(sheets) > bound[0]:
+    sheets: Sequence[Packed], bound: tuple[int, int, int, int, int] | None, strips: bool = False
+) -> tuple[int, int, int, int, int] | None:
+    """Smaller is better: the sheets that are new, the sheets, the cuts, the sheets that start with
+    a crosscut instead of a rip, then the free space gathered on few sheets (the sum of the squares
+    of what is used). ``None`` if it cannot beat ``bound``, which spares the cuts' count."""
+    new = sum(1 for sheet in sheets if sheet.ready is None)
+    if bound is not None and new > bound[0]:
         return None
-    trees = [cut_tree((0, 0, width, height), boxes)[0] for boxes in sheets]
+    trees = [cut_tree((0, 0, *sheet.region), sheet.boxes, strips)[0] for sheet in sheets]
     crosscut_first = sum(1 for cuts in trees if cuts and cuts[0].axis == "x")
-    used = sum(sum(box.width * box.height for box in boxes) ** 2 for boxes in sheets)
-    return len(sheets), sum(len(cuts) for cuts in trees), crosscut_first, -used
+    used = sum(sum(box.width * box.height for box in sheet.boxes) ** 2 for sheet in sheets)
+    return new, len(sheets), sum(len(cuts) for cuts in trees), crosscut_first, -used
 
 
 # --- how pieces are placed -------------------------------------------------------------------
@@ -178,14 +204,21 @@ class _Open:
 
     free: list[Rect]
     boxes: list[Box]
+    region: tuple[int, int]
+    ready: int | None
 
 
 def _run(
-    items: Sequence[Item], width: int, height: int, order: Sequence[int], place: Score, rule: str
-) -> list[list[Box]]:
-    """One pass: the items in ``order``, each in the best free rectangle of any open sheet (a new
-    sheet if none holds it)."""
-    sheets: list[_Open] = []
+    items: Sequence[Item],
+    region: tuple[int, int],
+    ready: Sequence[tuple[int, int]],
+    order: Sequence[int],
+    place: Score,
+    rule: str,
+) -> list[Packed]:
+    """One pass: the items in ``order``, each in the best free rectangle of any open sheet (the
+    ``ready`` sheets are open from the start; a new sheet if none holds it)."""
+    sheets = [_Open([(0, 0, *where)], [], where, number) for number, where in enumerate(ready)]
     for index in order:
         item_width, item_height, may_turn = items[index]
         turns = [(item_width, item_height, False)]
@@ -193,7 +226,7 @@ def _run(
             turns.append((item_height, item_width, True))
         found = _best_spot(sheets, turns, place)
         if found is None:
-            sheets.append(_Open([(0, 0, width, height)], []))
+            sheets.append(_Open([(0, 0, *region)], [], region, None))
             found = _best_spot(sheets[-1:], turns, place, offset=len(sheets) - 1)
         assert found is not None  # the item fits an empty sheet
         _, sheet_index, free_index, box_width, box_height, turned = found
@@ -201,7 +234,7 @@ def _run(
         free = sheet.free.pop(free_index)
         sheet.boxes.append(Box(index, free[0], free[1], box_width, box_height, turned))
         sheet.free.extend(_split(free, box_width, box_height, rule))
-    return [sheet.boxes for sheet in sheets]
+    return [Packed(sheet.boxes, sheet.region, sheet.ready) for sheet in sheets if sheet.boxes]
 
 
 def _best_spot(
@@ -218,14 +251,80 @@ def _best_spot(
     return best
 
 
+@dataclass
+class _Strips:
+    """A sheet being filled in strips: each strip is ``[y, height, used width]``."""
+
+    region: tuple[int, int]
+    ready: int | None
+    strips: list[list[int]]
+    boxes: list[Box]
+
+    @property
+    def top(self) -> int:
+        """Where the next strip starts."""
+        return sum(strip[1] for strip in self.strips)
+
+
+def _run_strips(
+    items: Sequence[Item], region: tuple[int, int], ready: Sequence[tuple[int, int]], order: Sequence[int]
+) -> list[Packed]:
+    """One pass in strips: each item goes in the strip it fits best (the least space left across
+    and along), or starts a strip the height of its own side; a piece shorter than its strip is
+    trimmed to width after it is cut to length (the third stage)."""
+    sheets = [_Strips(where, number, [], []) for number, where in enumerate(ready)]
+    for index in order:
+        item_width, item_height, may_turn = items[index]
+        turns = [(item_width, item_height, False)]
+        if may_turn and item_width != item_height:
+            turns.append((item_height, item_width, True))
+        found = _best_strip(sheets, turns)
+        if found is None:
+            sheets.append(_Strips(region, None, [], []))
+            found = _best_strip(sheets[-1:], turns, offset=len(sheets) - 1)
+        assert found is not None  # the item fits an empty sheet
+        _, sheet_number, strip_number, box_width, box_height, turned = found
+        sheet = sheets[sheet_number]
+        if strip_number < 0:
+            sheet.strips.append([sheet.top, box_height, 0])
+            strip_number = len(sheet.strips) - 1
+        strip = sheet.strips[strip_number]
+        sheet.boxes.append(Box(index, strip[2], strip[0], box_width, box_height, turned))
+        strip[2] += box_width
+    return [Packed(sheet.boxes, sheet.region, sheet.ready) for sheet in sheets if sheet.boxes]
+
+
+def _best_strip(
+    sheets: Sequence[_Strips], turns: Sequence[tuple[int, int, bool]], offset: int = 0
+) -> tuple[tuple[int, ...], int, int, int, int, bool] | None:
+    """The best strip of any sheet for an item (``strip_number`` -1: a new strip), or ``None``."""
+    best = None
+    for sheet_number, sheet in enumerate(sheets, offset):
+        width, height = sheet.region
+        for strip_number, (_, strip_height, used) in enumerate(sheet.strips):
+            for box_width, box_height, turned in turns:
+                if box_height <= strip_height and box_width <= width - used:
+                    score = (0, strip_height - box_height, width - used - box_width, sheet_number, strip_number)
+                    if best is None or score < best[0]:
+                        best = (score, sheet_number, strip_number, box_width, box_height, turned)
+        for box_width, box_height, turned in turns:
+            if box_width <= width and box_height <= height - sheet.top:
+                score = (1, sheet_number, box_height, 0, 0)
+                if best is None or score < best[0]:
+                    best = (score, sheet_number, -1, box_width, box_height, turned)
+    return best
+
+
 # --- the cuts --------------------------------------------------------------------------------
 
 
-def cut_tree(region: Rect, boxes: Sequence[Box]) -> tuple[list[CutNode], list[Rect]]:
+def cut_tree(region: Rect, boxes: Sequence[Box], strips: bool = False) -> tuple[list[CutNode], list[Rect]]:
     """The cuts that separate the boxes of a sheet and the free rectangles that are left, from the
     guillotine placement. Numbered in the order to make them: breadth first, along the length
-    (rips, cuts ``y = at``) before across it where both are possible. Raises ``ValueError`` if
-    the boxes cannot be separated by full cuts (no packer here makes that)."""
+    (rips, cuts ``y = at``) before across it where both are possible. With ``strips``, in three
+    stages only: rips across the whole sheet, then crosscuts of each strip, then rips that trim
+    the pieces to width. Raises ``ValueError`` if the boxes cannot be separated by full cuts (no
+    packer here makes that), or, with ``strips``, in those stages."""
     queue: deque[tuple[Rect, list[Box], int]] = deque([(region, list(boxes), 0)])
     cuts: list[CutNode] = []
     free: list[Rect] = []
@@ -236,10 +335,16 @@ def cut_tree(region: Rect, boxes: Sequence[Box]) -> tuple[list[CutNode], list[Re
             continue
         if len(inside) == 1 and inside[0].rect == rect:
             continue
-        axes = ("y", "x") if depth % 2 == 0 else ("x", "y")
-        for axis in axes:
+        if strips:  # the stage is the depth's: 0 rips, 1 crosscuts, 2 trims; a stage may be skipped
+            choices = [(axis, stage) for stage, axis in enumerate(("y", "x", "y")) if stage >= depth]
+        else:
+            choices = [
+                (axis, depth + 1) for axis in (("y", "x") if depth % 2 == 0 else ("x", "y"))
+            ]  # alternate by depth
+        for axis, stage in choices:
             at = _cut_position(rect, inside, axis)
             if at is not None:
+                next_depth = stage
                 break
         else:
             raise ValueError("the boxes cannot be separated by cuts through the whole sheet")
@@ -248,13 +353,13 @@ def cut_tree(region: Rect, boxes: Sequence[Box]) -> tuple[list[CutNode], list[Re
         if axis == "y":
             low = [box for box in inside if box.y + box.height <= at]
             high = [box for box in inside if box.y >= at]
-            queue.append(((x, y, width, at - y), low, depth + 1))
-            queue.append(((x, at, width, y + height - at), high, depth + 1))
+            queue.append(((x, y, width, at - y), low, next_depth))
+            queue.append(((x, at, width, y + height - at), high, next_depth))
         else:
             low = [box for box in inside if box.x + box.width <= at]
             high = [box for box in inside if box.x >= at]
-            queue.append(((x, y, at - x, height), low, depth + 1))
-            queue.append(((at, y, x + width - at, height), high, depth + 1))
+            queue.append(((x, y, at - x, height), low, next_depth))
+            queue.append(((at, y, x + width - at, height), high, next_depth))
     return cuts, free
 
 

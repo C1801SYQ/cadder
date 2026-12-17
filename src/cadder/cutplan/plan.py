@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from cadder.cutlist import CutRow
-from cadder.cutplan.bars import UNIT, pack, units
+from cadder.cutplan.bars import UNIT, fill_on_hand, pack, units
 from cadder.cutplan.model import (
     Bar,
     Cut,
@@ -26,7 +26,7 @@ from cadder.cutplan.model import (
     SheetCut,
     SheetPlacement,
 )
-from cadder.cutplan.sheets import Box, cut_tree, pack_sheets
+from cadder.cutplan.sheets import Box, Packed, cut_tree, pack_sheets
 from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec, StockSpec, find_spec
 
 
@@ -78,16 +78,12 @@ def plan(
                 spec = replace(spec, kerf_mm=options.kerf_mm)
             if isinstance(spec, SheetSpec):
                 found = _plan_sheets(stock, material, spec, by_label, options)
-                on_hand = any(size.on_hand for size in spec.sizes)
             else:
                 found = _plan_bars(stock, material, spec, by_label, options)
-                on_hand = any(size.on_hand for size in spec.lengths)
             if isinstance(found, str):
                 problems.append(f"{title}: {found}")
             else:
                 groups.append(found)
-            if on_hand:
-                notes.append(f"{title}: on_hand stock is not used yet")
     return CutPlan(name, parts, tuple(groups), tuple(problems), tuple(notes), options)
 
 
@@ -122,7 +118,8 @@ def _missing(title: str, is_sheet: bool) -> str:
 def _plan_bars(
     stock: str, material: str, spec: BarSpec, by_label: Mapping[int, CutRow], options: PlanOptions
 ) -> GroupPlan | str:
-    """The bars of one stock, or what is wrong with it."""
+    """The bars of one stock, or what is wrong with it. Bars on hand are filled first (they cost
+    nothing); what does not fit them is packed into bars to buy."""
     kerf, trim = units(spec.kerf_mm), units(spec.trim_mm)
     pieces = [(label, units(row.piece.length_mm)) for label, row in by_label.items() for _ in range(row.count)]
     longest_usable = max(units(size.length_mm) - 2 * trim for size in spec.lengths)
@@ -130,19 +127,28 @@ def _plan_bars(
     if too_long:
         names = ", ".join(f"{by_label[label].part} ({by_label[label].piece.length_mm:g} mm)" for label in too_long)
         return f"{names} longer than the longest bar ({longest_usable / UNIT:g} mm usable)"
-    best: list[tuple[BarLength, list[int]]] | None = None
+    on_hand = [size for size in sorted(spec.lengths, key=lambda size: size.length_mm) for _ in range(size.on_hand)]
+    filled, left_over = fill_on_hand(
+        [length + kerf for _, length in pieces], [units(size.length_mm) - 2 * trim + kerf for size in on_hand]
+    )
+    built = [
+        _build_bar(size, [pieces[i] for i in indices], by_label, spec, kerf, trim, from_stock=True)
+        for size, indices in zip(on_hand, filled, strict=True)
+        if indices
+    ]
+    rest = [pieces[i] for i in left_over]
+    best: list[tuple[BarLength, list[int]]] = []
     best_key: tuple[float, int, float] | None = None
     for candidate in sorted(spec.lengths, key=lambda size: size.length_mm):
         capacity = units(candidate.length_mm) - 2 * trim
-        if capacity < max(length for _, length in pieces):
+        if not rest or capacity < max(length for _, length in rest):
             continue
-        bins = pack([length + kerf for _, length in pieces], capacity + kerf, options.effort, options.seed)
-        bars = [(_smallest_holding(spec, [pieces[i][1] for i in indices], kerf, trim), indices) for indices in bins]
+        bins = pack([length + kerf for _, length in rest], capacity + kerf, options.effort, options.seed)
+        bars = [(_smallest_holding(spec, [rest[i][1] for i in indices], kerf, trim), indices) for indices in bins]
         key = _bar_cost_key(spec, bars)
         if best_key is None or key < best_key:
             best, best_key = bars, key
-    assert best is not None  # the longest bar holds the longest piece
-    built = [_build_bar(size, [pieces[i] for i in indices], by_label, spec, kerf, trim) for size, indices in best]
+    built += [_build_bar(size, [rest[i] for i in indices], by_label, spec, kerf, trim) for size, indices in best]
     return GroupPlan(stock, material, spec, _collapse_bars(built))
 
 
@@ -173,6 +179,7 @@ def _build_bar(
     spec: BarSpec,
     kerf: int,
     trim: int,
+    from_stock: bool = False,
 ) -> Bar:
     """A bar with ``pieces`` (label, length in units) cut from it, longest first."""
     ordered = sorted(pieces, key=lambda piece: (-piece[1], piece[0]))
@@ -196,18 +203,19 @@ def _build_bar(
         tuple(cuts),
         offcut / UNIT,
         offcut / UNIT > spec.min_offcut_mm,
+        from_stock,
     )
 
 
 def _collapse_bars(bars: Sequence[Bar]) -> tuple[tuple[Bar | Sheet, int], ...]:
     """Identical bars (the same length, the same pieces in the same order) as one with a count."""
-    counts: Counter[tuple[float, tuple[int, ...]]] = Counter()
-    first: dict[tuple[float, tuple[int, ...]], Bar] = {}
+    counts: Counter[tuple[bool, float, tuple[int, ...]]] = Counter()
+    first: dict[tuple[bool, float, tuple[int, ...]], Bar] = {}
     for bar in bars:
-        key = (bar.size.length_mm, tuple(placement.label for placement in bar.placements))
+        key = (bar.from_stock, bar.size.length_mm, tuple(placement.label for placement in bar.placements))
         counts[key] += 1
         first.setdefault(key, bar)
-    keys = sorted(counts, key=lambda key: (-key[0], key[1]))
+    keys = sorted(counts, key=lambda key: (not key[0], -key[1], key[2]))  # from stock first
     return tuple((first[key], counts[key]) for key in keys)
 
 
@@ -244,18 +252,63 @@ def _plan_sheets(
     candidates = [size for size in spec.sizes if all(fits(size, piece) for piece in pieces)]
     if not candidates:
         return "no single sheet size holds every piece"
+
+    def region_of(size: SheetSize) -> tuple[int, int]:
+        return units(size.length_mm) - 2 * trim + kerf, units(size.width_mm) - 2 * trim + kerf
+
+    items = [(along + kerf, across + kerf, may_turn) for _, along, across, may_turn in pieces]
+    ready_sizes = [size for size in sorted(spec.sizes, key=_area) for _ in range(size.on_hand)]
+    ready = [region_of(size) for size in ready_sizes]
+
+    def cheapest(size: SheetSize, sheet: Packed) -> tuple[SheetSize, Packed]:
+        """The sheet on a cheaper size of stock, if its pieces fit one."""
+        members = [box.index for box in sheet.boxes]
+        for smaller in sorted(spec.sizes, key=lambda other: (_sheet_price(spec, other), _area(other))):
+            if _sheet_price(spec, smaller) >= _sheet_price(spec, size) or not all(
+                fits(smaller, pieces[i]) for i in members
+            ):
+                continue
+            again = pack_sheets(
+                [items[i] for i in members],
+                region_of(smaller),
+                max(1, options.effort // 4),
+                options.seed,
+                (),
+                options.strips,
+            )
+            if len(again) == 1:
+                boxes = [replace(box, index=members[box.index]) for box in again[0].boxes]
+                return smaller, Packed(boxes, region_of(smaller), None)
+        return size, sheet
+
     best: list[Sheet] | None = None
-    best_key: tuple[float, int, int] | None = None
-    for size in sorted(candidates, key=lambda candidate: candidate.length_mm * candidate.width_mm):
-        region = (units(size.length_mm) - 2 * trim + kerf, units(size.width_mm) - 2 * trim + kerf)
-        items = [(along + kerf, across + kerf, may_turn) for _, along, across, may_turn in pieces]
-        packed = pack_sheets(items, region, options.effort, options.seed)
-        sheets = [_build_sheet(size, boxes, pieces, by_label, spec, kerf, trim) for boxes in packed]
-        key = (len(sheets) * _sheet_price(spec, size), len(sheets), sum(len(sheet.cuts) for sheet in sheets))
+    best_key: tuple[float, int, int, int] | None = None
+    for size in sorted(candidates, key=_area):
+        packed = pack_sheets(items, region_of(size), options.effort, options.seed, ready, options.strips)
+        boards = [
+            (ready_sizes[sheet.ready], sheet) if sheet.ready is not None else cheapest(size, sheet) for sheet in packed
+        ]
+        sheets = [
+            _build_sheet(
+                board_size, sheet.boxes, pieces, by_label, spec, kerf, trim, sheet.ready is not None, options.strips
+            )
+            for board_size, sheet in boards
+        ]
+        bought = [board_size for board_size, sheet in boards if sheet.ready is None]
+        key = (
+            sum(_sheet_price(spec, board_size) for board_size in bought),
+            len(bought),
+            len(sheets),
+            sum(len(sheet.cuts) for sheet in sheets),
+        )
         if best_key is None or key < best_key:
             best, best_key = sheets, key
     assert best is not None
     return GroupPlan(stock, material, spec, _collapse_sheets(best))
+
+
+def _area(size: SheetSize) -> float:
+    return size.length_mm * size.width_mm
 
 
 def _sheet_price(spec: SheetSpec, size: SheetSize) -> float:
@@ -273,10 +326,12 @@ def _build_sheet(
     spec: SheetSpec,
     kerf: int,
     trim: int,
+    from_stock: bool = False,
+    strips: bool = False,
 ) -> Sheet:
     """A sheet with its packed ``boxes``: the pieces, the cuts to make them in order, the offcuts."""
     region = (0, 0, units(size.length_mm) - 2 * trim + kerf, units(size.width_mm) - 2 * trim + kerf)
-    nodes, free = cut_tree(region, boxes)
+    nodes, free = cut_tree(region, boxes, strips)
 
     def mm(value: int) -> float:
         return value / UNIT
@@ -331,16 +386,18 @@ def _build_sheet(
         for x, y, width, height in sorted(free, key=lambda rect: (rect[1], rect[0]))
         if width > kerf and height > kerf
     )
-    return Sheet(size, mm(trim), mm(kerf), spec.grain, placements, tuple(cuts), offcuts)
+    return Sheet(size, mm(trim), mm(kerf), spec.grain, placements, tuple(cuts), offcuts, from_stock)
 
 
 def _collapse_sheets(sheets: Sequence[Sheet]) -> tuple[tuple[Bar | Sheet, int], ...]:
-    """Identical sheets (the same size, the same pieces in the same places) as one with a count."""
-    counts: Counter[tuple[float, int, tuple[tuple[int, float, float, bool], ...]]] = Counter()
-    first: dict[tuple[float, int, tuple[tuple[int, float, float, bool], ...]], Sheet] = {}
+    """Identical sheets (the same size, the same pieces in the same places) as one with a count;
+    the ones from stock first."""
+    layouts = tuple[tuple[int, float, float, bool], ...]
+    counts: Counter[tuple[bool, float, int, layouts]] = Counter()
+    first: dict[tuple[bool, float, int, layouts], Sheet] = {}
     for sheet in sheets:
         layout = tuple((p.label, p.x_mm, p.y_mm, p.turned) for p in sheet.placements)
-        key = (-sheet.size.length_mm * sheet.size.width_mm, -len(layout), layout)
+        key = (not sheet.from_stock, -sheet.size.length_mm * sheet.size.width_mm, -len(layout), layout)
         counts[key] += 1
         first.setdefault(key, sheet)
     return tuple((first[key], counts[key]) for key in sorted(counts))
