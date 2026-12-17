@@ -54,6 +54,7 @@ def plan(
             row.piece.width_mm,
             row.piece.start_miter,
             row.piece.end_miter,
+            row.piece.outline,
         )
         for row in rows
     )
@@ -432,18 +433,24 @@ def _build_sheet(
     def mm(value: int) -> float:
         return value / UNIT
 
-    placements = tuple(
-        SheetPlacement(
-            pieces[box.index][0],
-            by_label[pieces[box.index][0]].part,
+    def placed(box: Box) -> SheetPlacement:
+        label = pieces[box.index][0]
+        outline = by_label[label].piece.outline
+        length, width = mm(box.width - kerf), mm(box.height - kerf)
+        rotated = outline is not None and outline.quarter_turn_needed(length, width)
+        return SheetPlacement(
+            label,
+            by_label[label].part,
             mm(trim + box.x),
             mm(trim + box.y),
-            mm(box.width - kerf),
-            mm(box.height - kerf),
+            length,
+            width,
             box.turned,
+            outline.area_mm2 if outline else 0.0,
+            rotated,
         )
-        for box in sorted(boxes, key=lambda box: (box.y, box.x))
-    )
+
+    placements = tuple(placed(box) for box in sorted(boxes, key=lambda box: (box.y, box.x)))
     cuts = []
     for node in nodes:
         x, y, width, height = node.region

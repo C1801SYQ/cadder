@@ -8,12 +8,13 @@ from the plan alone (:class:`~cadder.cutplan.model.CutPlan`).
 
 import math
 import textwrap
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
 from cadder.cutplan.report import kerf_text, mm, shares, sheet_steps
 from cadder.drawing import SvgDrawing, pdf_bytes, stroke
 from cadder.miters import Miter, describe
+from cadder.outlines import Outline
 
 #: landscape paper sizes (width, height) in mm
 PAPERS: dict[str, tuple[float, float]] = {"a4": (297, 210), "a3": (420, 297), "letter": (279.4, 215.9)}
@@ -39,8 +40,12 @@ def plan_pages(plan: CutPlan, paper: str = "a4") -> list[SvgDrawing]:
         raise ValueError(f"paper {paper!r}: one of {', '.join(PAPERS)}")
     width, height = PAPERS[paper]
     pages = _summary_pages(plan, width, height)
+    shapes = {line.label: line.outline for line in plan.parts if line.outline is not None}
     for group in plan.groups:
-        pages += _bar_pages(group, width, height) if group.kind == "bar" else _sheet_pages(group, width, height)
+        if group.kind == "bar":
+            pages += _bar_pages(group, width, height)
+        else:
+            pages += _sheet_pages(group, width, height, shapes)
     for number, page in enumerate(pages, 1):
         page.text(_MARGIN, 5, f"{plan.name or 'cut plan'} · cut plan · page {number} of {len(pages)}", size=_SMALL)
     return pages
@@ -271,6 +276,18 @@ def draw_bar(drawing: SvgDrawing, left: float, top_y: float, bar: Bar, count: in
         )
 
 
+def _shaped_piece(
+    drawing: SvgDrawing, x0: float, y0: float, scale: float, rings: Sequence[Sequence[tuple[float, float]]], fill: str
+) -> None:
+    """A piece in its true shape: ``rings`` (filled even-odd, from the lower left corner of its box at
+    (``x0``, ``y0``) in the drawing's coordinates, ``scale`` sheet mm per mm)."""
+    path = " ".join(
+        "M" + " L".join(f"{drawing.x(x0 + scale * x):g},{drawing.y(y0 + scale * y):g}" for x, y in ring) + " Z"
+        for ring in rings
+    )
+    drawing.raw(f'<path d="{path}" fill="{fill}" fill-rule="evenodd" stroke="#333" stroke-width="0.25"/>')
+
+
 def _mitered_piece(
     drawing: SvgDrawing, x0: float, x1: float, bottom: float, top: float, start: Miter, end: Miter, style: str
 ) -> None:
@@ -300,7 +317,7 @@ def bar_svg(bar: Bar, count: int = 1, width_mm: float = 270) -> str:
 # --- sheets ------------------------------------------------------------------------------------
 
 
-def _sheet_pages(group: GroupPlan, width: float, height: float) -> list[SvgDrawing]:
+def _sheet_pages(group: GroupPlan, width: float, height: float, shapes: Mapping[int, Outline]) -> list[SvgDrawing]:
     """One page per sheet layout: the sheet to scale on the left, the cuts in the order to make
     them on the right (on further pages if they do not fit)."""
     sheets = [(board, count) for board, count in group.boards if isinstance(board, Sheet)]
@@ -321,11 +338,19 @@ def _sheet_pages(group: GroupPlan, width: float, height: float) -> list[SvgDrawi
         page.text(_MARGIN, _MARGIN + _TITLE + 6, note, _SMALL)
         top = _MARGIN + _TITLE + 14
         scale = min(drawing_width / longest, (page.bottom - top) / tallest)
-        draw_sheet(page.drawing, _MARGIN, height - top - board.size.width_mm * scale, board, scale)
+        draw_sheet(page.drawing, _MARGIN, height - top - board.size.width_mm * scale, board, scale, shapes)
         lines = [
             "Rip: along the sheet's long side. Crosscut: across it.",
             "Each cut divides the piece named; measure from its edge.",
             *([f"First square off {mm(board.trim_mm)} mm from every edge (dashed line)."] if board.trim_mm else []),
+            *(
+                [
+                    "Shaped pieces are drawn in their true shape; the cuts are for the box around each,",
+                    "so cut the shape out of it afterwards.",
+                ]
+                if any(piece.label in shapes for piece in board.placements)
+                else []
+            ),
             "",
         ]
         for step in sheet_steps(board):
@@ -347,10 +372,18 @@ def _sheet_pages(group: GroupPlan, width: float, height: float) -> list[SvgDrawi
     return drawings
 
 
-def draw_sheet(drawing: SvgDrawing, left: float, bottom: float, sheet: Sheet, scale: float) -> None:
+def draw_sheet(
+    drawing: SvgDrawing,
+    left: float,
+    bottom: float,
+    sheet: Sheet,
+    scale: float,
+    shapes: Mapping[int, Outline] | None = None,
+) -> None:
     """One sheet with its lower left corner at (``left``, ``bottom``) in the drawing's own
     coordinates (y up): the outline, the pieces (number, size and, with grain, an arrow along it),
-    the offcuts and the numbered cuts. ``scale`` is sheet mm per sheet mm."""
+    the offcuts and the numbered cuts. ``scale`` is sheet mm per sheet mm. A piece with a shape in
+    ``shapes`` (by its number) is drawn in that shape inside its box."""
 
     def at_x(x_mm: float) -> float:
         return left + scale * x_mm
@@ -386,7 +419,12 @@ def draw_sheet(drawing: SvgDrawing, left: float, bottom: float, sheet: Sheet, sc
     for piece in sheet.placements:
         x0, y0 = at_x(piece.x_mm), at_y(piece.y_mm)
         x1, y1 = at_x(piece.x_mm + piece.length_mm), at_y(piece.y_mm + piece.width_mm)
-        drawing.rect(x0, y0, x1, y1, stroke("#333", 0.25, fill=_color(piece.label)))
+        shape = (shapes or {}).get(piece.label)
+        if shape is None:
+            drawing.rect(x0, y0, x1, y1, stroke("#333", 0.25, fill=_color(piece.label)))
+        else:
+            drawing.rect(x0, y0, x1, y1, stroke("#aaa", 0.15, "1.5 1"))  # the box it is cut from
+            _shaped_piece(drawing, x0, y0, scale, shape.placed(piece.rotated), _color(piece.label))
         smaller = min(x1 - x0, y1 - y0)
         middle_x, middle_y = (x0 + x1) / 2, (y0 + y1) / 2
         if smaller >= 4:
@@ -409,9 +447,9 @@ def draw_sheet(drawing: SvgDrawing, left: float, bottom: float, sheet: Sheet, sc
             drawing.text(at_x(cut.start_mm) + 0.8, at_y(cut.at_mm) + 0.8, str(cut.number), size=_SMALL)
 
 
-def sheet_svg(sheet: Sheet, width_mm: float = 270) -> str:
-    """One sheet as an SVG of its own, ``width_mm`` wide."""
+def sheet_svg(sheet: Sheet, width_mm: float = 270, shapes: Mapping[int, Outline] | None = None) -> str:
+    """One sheet as an SVG of its own, ``width_mm`` wide (shaped pieces by their number in ``shapes``)."""
     scale = (width_mm - 2 * _MARGIN) / sheet.size.length_mm
     drawing = SvgDrawing(width_mm, sheet.size.width_mm * scale + 2 * _MARGIN)
-    draw_sheet(drawing, _MARGIN, _MARGIN, sheet, scale)
+    draw_sheet(drawing, _MARGIN, _MARGIN, sheet, scale, shapes)
     return drawing.to_svg()

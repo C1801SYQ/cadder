@@ -11,6 +11,7 @@ from pathlib import Path
 
 from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
 from cadder.miters import Miter, describe
+from cadder.outlines import Outline
 
 #: bumped when the data of :func:`plan_dict` changes in a way a client must know about
 SCHEMA = 1
@@ -155,6 +156,7 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
                 "count": line.count,
                 "start_miter": _miter_dict(line.start_miter),
                 "end_miter": _miter_dict(line.end_miter),
+                "outline": _outline_dict(line.outline),
             }
             for line in plan.parts
         ],
@@ -197,6 +199,19 @@ def _group_dict(group: GroupPlan, part_id: Callable[[str], str]) -> dict[str, ob
             _bar_dict(board, count, part_id) if isinstance(board, Bar) else _sheet_dict(board, count, part_id)
             for board, count in group.boards
         ],
+    }
+
+
+def _outline_dict(outline: Outline | None) -> dict[str, object] | None:
+    """A shaped part's silhouette: rings of [x, y] (fill them even-odd), from the lower left corner of
+    their box in the part's own frame; a piece with ``rotated`` lies a quarter turn counterclockwise."""
+    if outline is None:
+        return None
+    return {
+        "size_x_mm": outline.size_x,
+        "size_y_mm": outline.size_y,
+        "area_mm2": outline.area_mm2,
+        "rings": [[list(point) for point in ring] for ring in outline.rings],
     }
 
 
@@ -250,6 +265,8 @@ def _sheet_dict(sheet: Sheet, count: int, part_id: Callable[[str], str]) -> dict
                 "length_mm": placement.length_mm,
                 "width_mm": placement.width_mm,
                 "turned": placement.turned,
+                "rotated": placement.rotated,
+                "area_mm2": placement.area_mm2 or None,
             }
             for placement in sheet.placements
         ],

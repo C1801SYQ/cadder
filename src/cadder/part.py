@@ -34,6 +34,7 @@ from cadder.handles import compose, mirror_matrix
 from cadder.materials import Material, PrintProfile
 from cadder.miters import NO_MITER, Miter, end_miters
 from cadder.naming import CUST, VEND, BomInfo, check_ipn, humanize, slug
+from cadder.outlines import Outline, sheet_outline
 from cadder.regions import Cylinder, Region
 from cadder.types import Axes, Frame, Matrix, Vec3
 
@@ -105,6 +106,9 @@ class CutPiece:
     #: is long point to long point, the length of bar it takes
     start_miter: Miter = NO_MITER
     end_miter: Miter = NO_MITER
+    #: a sheet part's true shape if it is not a rectangle (:mod:`cadder.outlines`); ``length_mm`` and
+    #: ``width_mm`` are then its bounding rectangle
+    outline: Outline | None = None
 
     @property
     def size(self) -> str:
@@ -575,7 +579,8 @@ class Part(Component):
         mesh is measured), the mesh's on PythonSCAD.
 
         A sheet part's x axis in the output frame is the grain direction (the cutting sheet's
-        long side), so ``lengthwise`` says whether its longer side is along the grain. A cut part's
+        long side), so ``lengthwise`` says whether its longer side is along the grain; a sheet part that is
+        not a rectangle also gives its ``outline``. A cut part's
         ends are checked for miters (:func:`cadder.miters.end_miters`): its length is then the
         longest side of the piece, long point to long point."""
         if not self.kind.cut:
@@ -586,9 +591,11 @@ class Part(Component):
         small, middle, large = sorted((size_x, size_y, size_z))
         if self.kind is PartKind.SHEET:
             lengthwise = size_x >= size_y - 1e-6  # a square sheet part may go either way
-            return CutPiece(
-                self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle, lengthwise=lengthwise
-            )
+            points, faces = self.print_solid().mesh(triangulate=True)
+            thin = min(range(3), key=lambda index: (size_x, size_y, size_z)[index])
+            outline = sheet_outline(points, faces, thin)
+            name = self.stock or f"Sheet {_mm(small)} mm"
+            return CutPiece(name, self._cut_material(), large, middle, lengthwise=lengthwise, outline=outline)
         axis = max(range(3), key=lambda index: (size_x, size_y, size_z)[index])
         points, faces = self.print_solid().mesh(triangulate=True)
         start, end = end_miters(points, faces, axis)

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec
 from cadder.miters import NO_MITER, Miter
+from cadder.outlines import Outline
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class PartLine:
     width_mm: float | None = None
     start_miter: Miter = NO_MITER  #: a bar piece's ends
     end_miter: Miter = NO_MITER
+    outline: Outline | None = None  #: a sheet part's true shape, if it is not a rectangle
 
 
 # --- bars --------------------------------------------------------------------------------------
@@ -162,6 +164,15 @@ class SheetPlacement:
     length_mm: float
     width_mm: float
     turned: bool
+    #: a shaped part (not a rectangle): ``length_mm`` × ``width_mm`` is the box around it, ``area_mm2``
+    #: its own area, and ``rotated``: it lies a quarter turn counterclockwise from its own frame
+    area_mm2: float = 0.0
+    rotated: bool = False
+
+    @property
+    def material_mm2(self) -> float:
+        """The area of the piece itself: its shape's, or the whole box."""
+        return self.area_mm2 or self.length_mm * self.width_mm
 
 
 @dataclass(frozen=True)
@@ -218,7 +229,7 @@ class Sheet:
     @property
     def pieces_amount(self) -> float:
         """The area of the pieces."""
-        return sum(placement.length_mm * placement.width_mm for placement in self.placements)
+        return sum(placement.material_mm2 for placement in self.placements)
 
     @property
     def kept_amount(self) -> float:
@@ -227,11 +238,11 @@ class Sheet:
 
     @property
     def waste_amount(self) -> float:
-        """The trimmed edges and the small offcuts."""
-        trimmed = self.bought_amount - (self.size.length_mm - 2 * self.trim_mm) * (
-            self.size.width_mm - 2 * self.trim_mm
-        )
-        return trimmed + sum(offcut.area_mm2 for offcut in self.offcuts if not offcut.reusable)
+        """The trimmed edges, the small offcuts and what is cut out of shaped pieces' boxes."""
+        usable = (self.size.length_mm - 2 * self.trim_mm) * (self.size.width_mm - 2 * self.trim_mm)
+        cutouts = sum(p.length_mm * p.width_mm - p.material_mm2 for p in self.placements)
+        small = sum(offcut.area_mm2 for offcut in self.offcuts if not offcut.reusable)
+        return self.bought_amount - usable + cutouts + small
 
     @property
     def kerf_amount(self) -> float:
