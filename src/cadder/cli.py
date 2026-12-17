@@ -629,15 +629,28 @@ def _cutplan_command(
     default_bar: Annotated[
         float | None, typer.Option(help="Length (mm) of bars for stock that Project.stock does not list.")
     ] = None,
+    default_sheet: Annotated[
+        str | None, typer.Option(help="Size (LENGTHxWIDTH, mm) of sheets for stock that Project.stock does not list.")
+    ] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Print the plan as JSON and write nothing.")] = False,
 ) -> None:
     """Plan how to cut an assembly's parts from stock: what to buy and how to cut it.
 
-    Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json. The stock a
-    project buys is in Project.stock. Exits with 1 if some part could not be planned.
+    Bars cut to length and rectangles cut from sheet (by cuts through the whole sheet, in an order
+    the plan gives). Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json.
+    The stock a project buys is in Project.stock. Exits with 1 if some part could not be planned.
     """
     from cadder.cutlist import cut_list
-    from cadder.cutplan import PAPERS, PlanOptions, plan, plan_dict, plan_pdf, plan_text, write_cut_plan
+    from cadder.cutplan import (
+        PAPERS,
+        PlanOptions,
+        parse_sheet_size,
+        plan,
+        plan_dict,
+        plan_pdf,
+        plan_text,
+        write_cut_plan,
+    )
 
     project: Project = ctx.obj
     assemblies = project.assemblies()
@@ -645,7 +658,13 @@ def _cutplan_command(
         raise typer.BadParameter(f"no assembly {assembly!r}; there are: {', '.join(sorted(assemblies))}")
     if paper not in PAPERS:
         raise typer.BadParameter(f"paper {paper!r}: one of {', '.join(PAPERS)}")
-    options = PlanOptions(kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar)
+    try:
+        sheet_size = None if default_sheet is None else parse_sheet_size(default_sheet)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from None
+    options = PlanOptions(
+        kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar, default_sheet_mm=sheet_size
+    )
     found = plan(cut_list(assemblies[assembly].model()), project.stock(), options, assembly)
     if as_json:
         typer.echo(json.dumps(plan_dict(found), indent=2, ensure_ascii=False))

@@ -36,7 +36,7 @@ parts, loads, layout) → the project. cadder never imports a project.
 | `cadder plates ASSEMBLY` | Printed parts laid out on print beds |
 | `cadder bom [ASSEMBLY]` | Every listed part with its count |
 | `cadder cutlist ASSEMBLY` | Parts cut from stock and sheet, grouped by stock |
-| `cadder cutplan ASSEMBLY` | How many bars to buy and how to cut them (`--json` for data; stock sizes in `Project.stock`) |
+| `cadder cutplan ASSEMBLY` | How many bars and sheets to buy and how to cut them (`--json` for data; stock sizes in `Project.stock`) |
 | `cadder studio` | The project in the browser |
 | `cadder drilling [NAMES]` | Drilling templates of the project's boards |
 

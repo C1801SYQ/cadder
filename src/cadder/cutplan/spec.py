@@ -81,6 +81,15 @@ class BarSpec:
 StockSpec = SheetSpec | BarSpec
 
 
+def parse_sheet_size(text: str) -> tuple[float, float]:
+    """``"2440x1220"`` (or ``2440×1220``, ``2440,1220``, either order) as (longer side, shorter side)."""
+    parts = text.lower().replace("×", "x").replace(",", "x").split("x")
+    if len(parts) != 2:
+        raise ValueError(f"sheet size {text!r}: give it as LENGTHxWIDTH, e.g. 2440x1220")
+    first, second = (float(part) for part in parts)
+    return max(first, second), min(first, second)
+
+
 def find_spec(catalog: Mapping[str, StockSpec], stock: str, material: str = "") -> StockSpec | None:
     """The spec of a cut list group: ``"stock (material)"`` if the catalog has it, else
     ``"stock"``; ``None`` if neither is there."""

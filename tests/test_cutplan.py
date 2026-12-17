@@ -42,12 +42,12 @@ def _catalog(*lengths: BarLength, **spec: float) -> dict[str, BarSpec]:
 def test_a_bar_used_up_exactly_has_no_last_cut_and_no_offcut():
     found = plan(_rows(("a", 498.5, 2)), _catalog(BarLength(1000), kerf_mm=3))
     bar = found.groups[0].boards[0][0]
-    assert found.groups[0].bar_count == 1 and bar.offcut_mm == 0
+    assert found.groups[0].board_count == 1 and bar.offcut_mm == 0
     assert [cut.at_mm for cut in bar.cuts] == [498.5]  # between the pieces only
 
 
 def test_a_piece_that_needs_the_kerf_too_does_not_fit_beside_another():
-    assert plan(_rows(("a", 499, 2)), _catalog(BarLength(1000), kerf_mm=3)).groups[0].bar_count == 2
+    assert plan(_rows(("a", 499, 2)), _catalog(BarLength(1000), kerf_mm=3)).groups[0].board_count == 2
 
 
 def test_the_length_of_every_bar_is_its_pieces_kerf_trim_and_offcut():
@@ -81,13 +81,13 @@ def test_identical_bars_are_one_layout_with_a_count():
 def test_the_cheapest_bars_are_bought_not_the_fewest():
     rows = _rows(("a", 1200, 2))  # 2 × 1200 + kerf fits a 3000 bar: no need for a 6000 one
     found = plan(rows, _catalog(BarLength(3000, 12), BarLength(6000, 20)))
-    assert [(line.size_mm, line.count) for line in found.purchase()] == [(3000, 1)]
+    assert [(line.length_mm, line.count) for line in found.purchase()] == [(3000, 1)]
     assert found.total_cost == 12
 
 
 def test_a_stock_without_prices_goes_by_the_length_bought():
     found = plan(_rows(("a", 1200, 2)), _catalog(BarLength(3000), BarLength(6000)))
-    assert [line.size_mm for line in found.purchase()] == [3000]
+    assert [line.length_mm for line in found.purchase()] == [3000]
     assert found.total_cost is None
 
 
@@ -95,7 +95,7 @@ def test_a_stock_without_a_spec_is_a_problem_with_a_snippet_to_paste():
     found = plan(_rows(("a", 500, 1)), {})
     assert found.groups == () and len(found.problems) == 1
     assert f'"{STOCK}": BarSpec' in found.problems[0]
-    assert plan(_rows(("a", 500, 1)), {}, PlanOptions(default_bar_mm=3000)).groups[0].bar_count == 1
+    assert plan(_rows(("a", 500, 1)), {}, PlanOptions(default_bar_mm=3000)).groups[0].board_count == 1
 
 
 def test_a_piece_longer_than_every_bar_is_a_problem_naming_it():
@@ -103,21 +103,22 @@ def test_a_piece_longer_than_every_bar_is_a_problem_naming_it():
     assert "long (3100 mm)" in found.problems[0] and found.groups == ()
 
 
-def test_stock_of_the_wrong_kind_is_a_problem_and_sheet_parts_are_left_for_later():
+def test_stock_of_the_wrong_kind_is_a_problem():
     sheet = [CutRow("p", CutPiece("Ply 18 mm", "", 600, 400), 2)]
-    assert plan(sheet, {"Ply 18 mm": SheetSpec((SheetSize(2400, 1200),))}).notes == (
-        "Ply 18 mm: sheet stock is not planned yet",
-    )
     assert (
-        "sheet, but the parts are cut to length"
-        in plan(_rows(("a", 500, 1)), {STOCK: SheetSpec((SheetSize(2400, 1200),))}).problems[0]
+        "its stock is bars, but the parts are cut from sheet"
+        in plan(sheet, {"Ply 18 mm": BarSpec((BarLength(3000),))}).problems[0]
     )
+    wrong = plan(_rows(("a", 500, 1)), {STOCK: SheetSpec((SheetSize(2400, 1200),))})
+    assert "its stock is sheet, but the parts are cut to length" in wrong.problems[0]
+    mixed = [CutRow("a", CutPiece("X", "", 600, 400), 1), CutRow("b", CutPiece("X", "", 600), 1)]
+    assert "some parts are cut to length and some from sheet" in plan(mixed, {}).problems[0]
 
 
 def test_the_kerf_option_replaces_the_specs_kerf():
     rows = _rows(("a", 499, 2))
-    assert plan(rows, _catalog(BarLength(1000), kerf_mm=3)).groups[0].bar_count == 2
-    assert plan(rows, _catalog(BarLength(1000), kerf_mm=3), PlanOptions(kerf_mm=1)).groups[0].bar_count == 1
+    assert plan(rows, _catalog(BarLength(1000), kerf_mm=3)).groups[0].board_count == 2
+    assert plan(rows, _catalog(BarLength(1000), kerf_mm=3), PlanOptions(kerf_mm=1)).groups[0].board_count == 1
 
 
 def test_the_same_inputs_give_the_same_plan_and_pdf():
@@ -150,7 +151,10 @@ def test_text_and_csv_say_what_to_buy():
     found = plan(_rows(("a", 1200, 2)), _catalog(BarLength(3000, 12)), name="demo")
     text = plan_text(found)
     assert "Cut plan for demo" in text and "1 × 3000 mm  Flat bar 30×5, 12 each, 12 in all" in text
-    assert plan_csv(found).splitlines() == ["stock,material,size_mm,count,price,cost", "Flat bar 30×5,,3000,1,12,12"]
+    assert plan_csv(found).splitlines() == [
+        "stock,material,length_mm,width_mm,count,price,cost",
+        "Flat bar 30×5,,3000,,1,12,12",
+    ]
 
 
 def test_the_pdf_has_a_summary_and_pages_of_bars_on_the_papers_size():
@@ -179,14 +183,18 @@ def test_cutplan_command_writes_the_pdf_and_the_text_files(tmp_path: Path):
     assert result.exit_code == 0, result.output
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stack.csv", "stack.json", "stack.pdf", "stack.txt"]
     assert (tmp_path / "stack.pdf").read_bytes().startswith(b"%PDF")
-    assert "Square tube 20×20×2 (S235)" in result.output and "sheet stock is not planned yet" in result.output
-    assert json.loads((tmp_path / "stack.json").read_text())["groups"][0]["stock"] == "Square tube 20×20×2"
+    assert "Square tube 20×20×2 (S235)" in result.output and "Sheet 2 mm (steel)" in result.output
+    assert {g["stock"] for g in json.loads((tmp_path / "stack.json").read_text())["groups"]} == {
+        "Sheet 2 mm",
+        "Square tube 20×20×2",
+    }
 
 
 def test_cutplan_command_prints_json_only_when_asked(tmp_path: Path):
     result = CliRunner().invoke(make_app(PROJECT), ["cutplan", "stack", "--json", "--out", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["purchase"][0]["size_mm"] == 3000 and list(tmp_path.iterdir()) == []
+    assert sorted(line["length_mm"] for line in json.loads(result.output)["purchase"]) == [2000, 3000]
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_cutplan_command_fails_for_stock_it_cannot_plan_unless_given_a_default(tmp_path: Path):
@@ -194,7 +202,12 @@ def test_cutplan_command_fails_for_stock_it_cannot_plan_unless_given_a_default(t
     failed = CliRunner().invoke(app, ["cutplan", "stack", "--out", str(tmp_path)])
     assert failed.exit_code == 1 and "no stock defined" in failed.output
     assert (
-        CliRunner().invoke(app, ["cutplan", "stack", "--out", str(tmp_path), "--default-bar", "3000"]).exit_code == 0
+        CliRunner()
+        .invoke(
+            app, ["cutplan", "stack", "--out", str(tmp_path), "--default-bar", "3000", "--default-sheet", "2000x1000"]
+        )
+        .exit_code
+        == 0
     )
     assert CliRunner().invoke(app, ["cutplan", "nope"]).exit_code != 0
     assert CliRunner().invoke(app, ["cutplan", "stack", "--paper", "legal"]).exit_code != 0

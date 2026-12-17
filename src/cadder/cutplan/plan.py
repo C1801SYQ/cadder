@@ -1,167 +1,55 @@
-"""The cut plan: its data model and the planner (RFC cutplan §5).
+"""The planner: the cut list's rows and the stock catalog in, a :class:`~cadder.cutplan.model.CutPlan` out.
 
-:func:`plan` takes the cut list's rows and the project's stock catalog and returns a
-:class:`CutPlan`: per group of stock, the bars (so far; sheets come later) with their pieces and
-cuts, what to buy, and what could not be planned (``problems``). It does no I/O: the text, CSV,
-JSON and PDF are made from the plan by :mod:`cadder.cutplan.report` and :mod:`cadder.cutplan.draw`.
+:func:`plan` packs each group of stock (bars with :mod:`cadder.cutplan.bars`, sheets with
+:mod:`cadder.cutplan.sheets`) into the sizes the catalog lists, and returns what to buy, the
+pieces and cuts of every board, and what could not be planned (``problems``). It does no I/O: the
+text, CSV, JSON and PDF are made from the plan by :mod:`cadder.cutplan.report` and
+:mod:`cadder.cutplan.draw`.
 """
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from cadder.cutlist import CutRow
 from cadder.cutplan.bars import UNIT, pack, units
-from cadder.cutplan.spec import BarLength, BarSpec, SheetSpec, StockSpec, find_spec
-
-
-@dataclass(frozen=True)
-class PlanOptions:
-    """What the caller may change about a plan."""
-
-    kerf_mm: float | None = None  #: replaces every spec's kerf
-    seed: int = 0
-    effort: int = 100  #: restarts of the search (not a time: the plan must not depend on the machine)
-    default_bar_mm: float | None = None  #: the length of bars for bar stock without a spec
-
-
-@dataclass(frozen=True)
-class PartLine:
-    """A part on the cut list, as the drawings number it."""
-
-    label: int
-    part: str
-    stock: str
-    material: str
-    length_mm: float
-    count: int
-
-
-@dataclass(frozen=True)
-class Placement:
-    """A piece on a bar: from ``start_mm`` (from the bar's left end) for ``length_mm``."""
-
-    label: int
-    part: str
-    start_mm: float
-    length_mm: float
-
-
-@dataclass(frozen=True)
-class Cut:
-    """A cut, ``at_mm`` from the bar's left end (the end of the piece: saw on the waste side)."""
-
-    number: int
-    at_mm: float
-
-
-@dataclass(frozen=True)
-class Bar:
-    """One bar and what is cut from it."""
-
-    size: BarLength
-    trim_mm: float  #: taken off each end
-    kerf_mm: float
-    placements: tuple[Placement, ...]
-    cuts: tuple[Cut, ...]
-    offcut_mm: float  #: what is left after the last cut
-    reusable: bool  #: the offcut is long enough to keep
-
-    @property
-    def pieces_mm(self) -> float:
-        """The length of the pieces."""
-        return sum(placement.length_mm for placement in self.placements)
-
-    @property
-    def kerf_total_mm(self) -> float:
-        """What the cuts took away (the last one, of an offcut shorter than a kerf, took less)."""
-        return self.size.length_mm - 2 * self.trim_mm - self.pieces_mm - self.offcut_mm
-
-    @property
-    def waste_mm(self) -> float:
-        """What is neither a piece, a kept offcut nor kerf: the trimmed ends and a short remainder."""
-        return 2 * self.trim_mm + (0 if self.reusable else self.offcut_mm)
-
-
-@dataclass(frozen=True)
-class GroupPlan:
-    """The bars of one stock (and material): ``(bar, how many identical)``."""
-
-    stock: str
-    material: str
-    spec: BarSpec
-    boards: tuple[tuple[Bar, int], ...]
-
-    @property
-    def title(self) -> str:
-        """``"Square tube 20×20×2 (S235)"``, as the cut list prints it."""
-        return self.stock + (f" ({self.material})" if self.material else "")
-
-    @property
-    def bar_count(self) -> int:
-        """How many bars are bought."""
-        return sum(count for _, count in self.boards)
-
-
-@dataclass(frozen=True)
-class PurchaseLine:
-    """Stock to buy: ``count`` bars of ``size_mm``."""
-
-    stock: str
-    material: str
-    size_mm: float
-    count: int
-    price: float | None  #: of one
-
-    @property
-    def cost(self) -> float | None:
-        """``count × price``, if there is a price."""
-        return None if self.price is None else self.count * self.price
-
-
-@dataclass(frozen=True)
-class CutPlan:
-    """What to buy and how to cut it. ``problems`` are what could not be planned (no spec for a
-    stock, a piece longer than every bar); ``notes`` are what was left out on purpose."""
-
-    name: str
-    parts: tuple[PartLine, ...]
-    groups: tuple[GroupPlan, ...]
-    problems: tuple[str, ...] = ()
-    notes: tuple[str, ...] = ()
-    options: PlanOptions = PlanOptions()
-
-    def purchase(self) -> list[PurchaseLine]:
-        """The stock to buy, by stock and size."""
-        lines = []
-        for group in self.groups:
-            counts: Counter[BarLength] = Counter()
-            for bar, count in group.boards:
-                counts[bar.size] += count
-            lines += [
-                PurchaseLine(group.stock, group.material, size.length_mm, count, size.price)
-                for size, count in sorted(counts.items(), key=lambda item: item[0].length_mm)
-            ]
-        return lines
-
-    @property
-    def total_cost(self) -> float | None:
-        """The price of everything to buy; ``None`` if some stock has no price."""
-        costs = [line.cost for line in self.purchase()]
-        return None if not costs or any(cost is None for cost in costs) else sum(c for c in costs if c is not None)
+from cadder.cutplan.model import (
+    Bar,
+    Cut,
+    CutPlan,
+    GroupPlan,
+    Offcut,
+    PartLine,
+    Placement,
+    PlanOptions,
+    Sheet,
+    SheetCut,
+    SheetPlacement,
+)
+from cadder.cutplan.sheets import Box, cut_tree, pack_sheets
+from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec, StockSpec, find_spec
 
 
 def plan(
     rows: Sequence[CutRow],
     catalog: Mapping[str, StockSpec],
-    options: PlanOptions = PlanOptions(),
+    options: PlanOptions | None = None,
     name: str = "",
 ) -> CutPlan:
     """The cut plan of ``rows`` (:func:`cadder.cutlist.cut_list`) from the stock in ``catalog``
     (``Project.stock()``)."""
+    options = options or PlanOptions()
     labels = {id(row): number for number, row in enumerate(rows, 1)}
     parts = tuple(
-        PartLine(labels[id(row)], row.part, row.piece.stock, row.piece.material, row.piece.length_mm, row.count)
+        PartLine(
+            labels[id(row)],
+            row.part,
+            row.piece.stock,
+            row.piece.material,
+            row.piece.length_mm,
+            row.count,
+            row.piece.width_mm,
+        )
         for row in rows
     )
     problems: list[str] = []
@@ -172,40 +60,67 @@ def plan(
         by_group.setdefault(row.group, []).append(row)
     for (stock, material), members in by_group.items():
         title = stock + (f" ({material})" if material else "")
-        is_sheet = any(row.piece.width_mm is not None for row in members)
-        if is_sheet:
-            notes.append(f"{title}: sheet stock is not planned yet")
+        by_label = {labels[id(row)]: row for row in members}
+        sheet_rows = [row.piece.width_mm is not None for row in members]
+        if any(sheet_rows) and not all(sheet_rows):
+            problems.append(f"{title}: some parts are cut to length and some from sheet")
             continue
-        spec = find_spec(catalog, stock, material)
-        if spec is None and options.default_bar_mm is not None:
-            spec = BarSpec((BarLength(options.default_bar_mm),))
+        spec = _spec_for(catalog, stock, material, all(sheet_rows), options)
         if spec is None:
-            problems.append(
-                f'no stock defined for {title}: add it to Project.stock, e.g. "{title}": BarSpec((BarLength(3000),)), '
-                "or give --default-bar"
+            problems.append(_missing(title, all(sheet_rows)))
+        elif isinstance(spec, SheetSpec) != all(sheet_rows):
+            stock_is, parts_are = (
+                ("sheet", "cut to length") if isinstance(spec, SheetSpec) else ("bars", "cut from sheet")
             )
-        elif isinstance(spec, SheetSpec):
-            problems.append(f"{title}: its stock is sheet, but the parts are cut to length")
+            problems.append(f"{title}: its stock is {stock_is}, but the parts are {parts_are}")
         else:
             if options.kerf_mm is not None:
                 spec = replace(spec, kerf_mm=options.kerf_mm)
-            found = _plan_group(stock, material, spec, members, {labels[id(row)]: row for row in members}, options)
+            if isinstance(spec, SheetSpec):
+                found = _plan_sheets(stock, material, spec, by_label, options)
+                on_hand = any(size.on_hand for size in spec.sizes)
+            else:
+                found = _plan_bars(stock, material, spec, by_label, options)
+                on_hand = any(size.on_hand for size in spec.lengths)
             if isinstance(found, str):
                 problems.append(f"{title}: {found}")
             else:
                 groups.append(found)
-            if any(size.on_hand for size in spec.lengths):
-                notes.append(f"{title}: on_hand bars are not used yet")
+            if on_hand:
+                notes.append(f"{title}: on_hand stock is not used yet")
     return CutPlan(name, parts, tuple(groups), tuple(problems), tuple(notes), options)
 
 
-def _plan_group(
-    stock: str,
-    material: str,
-    spec: BarSpec,
-    rows: Sequence[CutRow],
-    by_label: Mapping[int, CutRow],
-    options: PlanOptions,
+def _spec_for(
+    catalog: Mapping[str, StockSpec], stock: str, material: str, is_sheet: bool, options: PlanOptions
+) -> StockSpec | None:
+    """The catalog's spec of a group, or the default size given in the options."""
+    spec = find_spec(catalog, stock, material)
+    if spec is None and is_sheet and options.default_sheet_mm is not None:
+        spec = SheetSpec((SheetSize(*options.default_sheet_mm),))
+    if spec is None and not is_sheet and options.default_bar_mm is not None:
+        spec = BarSpec((BarLength(options.default_bar_mm),))
+    return spec
+
+
+def _missing(title: str, is_sheet: bool) -> str:
+    """The problem of a group with no spec, with a line to paste into ``Project.stock``."""
+    if is_sheet:
+        return (
+            f"no stock defined for {title}: add it to Project.stock, e.g. "
+            f'"{title}": SheetSpec((SheetSize(2440, 1220),)), or give --default-sheet'
+        )
+    return (
+        f'no stock defined for {title}: add it to Project.stock, e.g. "{title}": BarSpec((BarLength(3000),)), '
+        "or give --default-bar"
+    )
+
+
+# --- bars --------------------------------------------------------------------------------------
+
+
+def _plan_bars(
+    stock: str, material: str, spec: BarSpec, by_label: Mapping[int, CutRow], options: PlanOptions
 ) -> GroupPlan | str:
     """The bars of one stock, or what is wrong with it."""
     kerf, trim = units(spec.kerf_mm), units(spec.trim_mm)
@@ -223,22 +138,22 @@ def _plan_group(
             continue
         bins = pack([length + kerf for _, length in pieces], capacity + kerf, options.effort, options.seed)
         bars = [(_smallest_holding(spec, [pieces[i][1] for i in indices], kerf, trim), indices) for indices in bins]
-        key = _cost_key(spec, bars)
+        key = _bar_cost_key(spec, bars)
         if best_key is None or key < best_key:
             best, best_key = bars, key
     assert best is not None  # the longest bar holds the longest piece
     built = [_build_bar(size, [pieces[i] for i in indices], by_label, spec, kerf, trim) for size, indices in best]
-    return GroupPlan(stock, material, spec, _collapse(built))
+    return GroupPlan(stock, material, spec, _collapse_bars(built))
 
 
 def _smallest_holding(spec: BarSpec, lengths: Sequence[int], kerf: int, trim: int) -> BarLength:
     """The cheapest bar (the shortest if there are no prices) that holds pieces of ``lengths``."""
     needed = sum(lengths) + kerf * (len(lengths) - 1) + 2 * trim
     holding = [size for size in spec.lengths if units(size.length_mm) >= needed]
-    return min(holding, key=lambda size: _price(spec, size))
+    return min(holding, key=lambda size: _bar_price(spec, size))
 
 
-def _price(spec: BarSpec, size: BarLength) -> float:
+def _bar_price(spec: BarSpec, size: BarLength) -> float:
     """What a bar costs: its price, or its length if some bar has none (so the plan then goes by
     the length bought)."""
     if size.price is not None and all(other.price is not None for other in spec.lengths):
@@ -246,9 +161,9 @@ def _price(spec: BarSpec, size: BarLength) -> float:
     return size.length_mm
 
 
-def _cost_key(spec: BarSpec, bars: Sequence[tuple[BarLength, list[int]]]) -> tuple[float, int, float]:
+def _bar_cost_key(spec: BarSpec, bars: Sequence[tuple[BarLength, list[int]]]) -> tuple[float, int, float]:
     """Smaller is better: the cost, then the number of bars, then the length bought."""
-    return sum(_price(spec, size) for size, _ in bars), len(bars), sum(size.length_mm for size, _ in bars)
+    return sum(_bar_price(spec, size) for size, _ in bars), len(bars), sum(size.length_mm for size, _ in bars)
 
 
 def _build_bar(
@@ -284,7 +199,7 @@ def _build_bar(
     )
 
 
-def _collapse(bars: Sequence[Bar]) -> tuple[tuple[Bar, int], ...]:
+def _collapse_bars(bars: Sequence[Bar]) -> tuple[tuple[Bar | Sheet, int], ...]:
     """Identical bars (the same length, the same pieces in the same order) as one with a count."""
     counts: Counter[tuple[float, tuple[int, ...]]] = Counter()
     first: dict[tuple[float, tuple[int, ...]], Bar] = {}
@@ -294,3 +209,138 @@ def _collapse(bars: Sequence[Bar]) -> tuple[tuple[Bar, int], ...]:
         first.setdefault(key, bar)
     keys = sorted(counts, key=lambda key: (-key[0], key[1]))
     return tuple((first[key], counts[key]) for key in keys)
+
+
+# --- sheets ------------------------------------------------------------------------------------
+
+
+def _plan_sheets(
+    stock: str, material: str, spec: SheetSpec, by_label: Mapping[int, CutRow], options: PlanOptions
+) -> GroupPlan | str:
+    """The sheets of one stock, or what is wrong with it.
+
+    A piece's x side is the one along the grain (:attr:`~cadder.part.CutPiece.lengthwise`): with
+    ``grain`` it stays along the sheet's length, without it the piece may turn."""
+    kerf, trim = units(spec.kerf_mm), units(spec.trim_mm)
+    pieces: list[tuple[int, int, int, bool]] = []  # label, extent along x, along y, may turn
+    for label, row in by_label.items():
+        length, width = units(row.piece.length_mm), units(row.piece.width_mm or 0)
+        along, across = (length, width) if row.piece.lengthwise or not spec.grain else (width, length)
+        pieces += [(label, along, across, not spec.grain and along != across)] * row.count
+
+    def fits(size: SheetSize, piece: tuple[int, int, int, bool]) -> bool:
+        usable_length, usable_width = units(size.length_mm) - 2 * trim, units(size.width_mm) - 2 * trim
+        _, along, across, may_turn = piece
+        return (along <= usable_length and across <= usable_width) or (
+            may_turn and across <= usable_length and along <= usable_width
+        )
+
+    largest = max(spec.sizes, key=lambda size: size.length_mm * size.width_mm)
+    too_big = sorted({piece[0] for piece in pieces if not fits(largest, piece)})
+    if too_big:
+        names = ", ".join(f"{by_label[label].part} ({by_label[label].piece.size} mm)" for label in too_big)
+        usable = f"{largest.length_mm - 2 * spec.trim_mm:g} × {largest.width_mm - 2 * spec.trim_mm:g}"
+        return f"{names} larger than the largest sheet ({usable} mm usable)"
+    candidates = [size for size in spec.sizes if all(fits(size, piece) for piece in pieces)]
+    if not candidates:
+        return "no single sheet size holds every piece"
+    best: list[Sheet] | None = None
+    best_key: tuple[float, int, int] | None = None
+    for size in sorted(candidates, key=lambda candidate: candidate.length_mm * candidate.width_mm):
+        region = (units(size.length_mm) - 2 * trim + kerf, units(size.width_mm) - 2 * trim + kerf)
+        items = [(along + kerf, across + kerf, may_turn) for _, along, across, may_turn in pieces]
+        packed = pack_sheets(items, region, options.effort, options.seed)
+        sheets = [_build_sheet(size, boxes, pieces, by_label, spec, kerf, trim) for boxes in packed]
+        key = (len(sheets) * _sheet_price(spec, size), len(sheets), sum(len(sheet.cuts) for sheet in sheets))
+        if best_key is None or key < best_key:
+            best, best_key = sheets, key
+    assert best is not None
+    return GroupPlan(stock, material, spec, _collapse_sheets(best))
+
+
+def _sheet_price(spec: SheetSpec, size: SheetSize) -> float:
+    """What a sheet costs: its price, or its area if some size has none."""
+    if size.price is not None and all(other.price is not None for other in spec.sizes):
+        return size.price
+    return size.length_mm * size.width_mm
+
+
+def _build_sheet(
+    size: SheetSize,
+    boxes: Sequence[Box],
+    pieces: Sequence[tuple[int, int, int, bool]],
+    by_label: Mapping[int, CutRow],
+    spec: SheetSpec,
+    kerf: int,
+    trim: int,
+) -> Sheet:
+    """A sheet with its packed ``boxes``: the pieces, the cuts to make them in order, the offcuts."""
+    region = (0, 0, units(size.length_mm) - 2 * trim + kerf, units(size.width_mm) - 2 * trim + kerf)
+    nodes, free = cut_tree(region, boxes)
+
+    def mm(value: int) -> float:
+        return value / UNIT
+
+    placements = tuple(
+        SheetPlacement(
+            pieces[box.index][0],
+            by_label[pieces[box.index][0]].part,
+            mm(trim + box.x),
+            mm(trim + box.y),
+            mm(box.width - kerf),
+            mm(box.height - kerf),
+            box.turned,
+        )
+        for box in sorted(boxes, key=lambda box: (box.y, box.x))
+    )
+    cuts = []
+    for node in nodes:
+        x, y, width, height = node.region
+        if node.axis == "x":  # the line x = at: the mark is the end of what lies before it
+            cuts.append(
+                SheetCut(
+                    node.number,
+                    "x",
+                    mm(trim + node.at - kerf),
+                    mm(node.at - kerf - x),
+                    mm(trim + y),
+                    mm(trim + y + height - kerf),
+                    (mm(trim + x), mm(trim + y), mm(width - kerf), mm(height - kerf)),
+                )
+            )
+        else:
+            cuts.append(
+                SheetCut(
+                    node.number,
+                    "y",
+                    mm(trim + node.at - kerf),
+                    mm(node.at - kerf - y),
+                    mm(trim + x),
+                    mm(trim + x + width - kerf),
+                    (mm(trim + x), mm(trim + y), mm(width - kerf), mm(height - kerf)),
+                )
+            )
+    offcuts = tuple(
+        Offcut(
+            mm(trim + x),
+            mm(trim + y),
+            mm(width - kerf),
+            mm(height - kerf),
+            mm(min(width, height) - kerf) > spec.min_offcut_mm,
+        )
+        for x, y, width, height in sorted(free, key=lambda rect: (rect[1], rect[0]))
+        if width > kerf and height > kerf
+    )
+    return Sheet(size, mm(trim), mm(kerf), spec.grain, placements, tuple(cuts), offcuts)
+
+
+def _collapse_sheets(sheets: Sequence[Sheet]) -> tuple[tuple[Bar | Sheet, int], ...]:
+    """Identical sheets (the same size, the same pieces in the same places) as one with a count."""
+    counts: Counter[tuple[float, int, tuple[tuple[int, float, float, bool], ...]]] = Counter()
+    first: dict[tuple[float, int, tuple[tuple[int, float, float, bool], ...]], Sheet] = {}
+    for sheet in sheets:
+        layout = tuple((p.label, p.x_mm, p.y_mm, p.turned) for p in sheet.placements)
+        key = (-sheet.size.length_mm * sheet.size.width_mm, -len(layout), layout)
+        counts[key] += 1
+        first.setdefault(key, sheet)
+    return tuple((first[key], counts[key]) for key in sorted(counts))

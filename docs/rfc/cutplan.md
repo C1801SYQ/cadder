@@ -128,6 +128,13 @@ That also gives the cut sequence for free.
   kerf and the small remainder are waste. Among equally good plans, the one that gathers the free
   area on the last sheet into one big rectangle wins (a reusable offcut instead of slivers).
 
+Phase 2 as built: the packer tries 5 split rules × 3 placement rules × 4 piece orders, then
+`--effort` seeded random ones, and keeps the plan with the fewest sheets, then the fewest cuts,
+then the fewest sheets that start with a crosscut (rips first), then the free space gathered on few
+sheets. Each stock size in the catalog is packed on its own and the cheapest result wins; a plan
+that mixes sizes (a half sheet for the last few pieces) is phase 3. The offcuts are the free leaves
+of the cut tree, and the sums of §5 hold exactly: pieces + kerf + kept offcuts + waste = the area bought.
+
 ### 4.3 The objective (both)
 
 Lexicographic: (1) lowest cost (price, else number of sheets or total bar length bought);
@@ -320,7 +327,7 @@ sizes, not appearance); I review them by eye once per phase.
 |---|---|---|
 | 0 | `SvgDrawing.text` escaping; `CutPiece.lengthwise`; `Project.stock` registry and `DEFAULT_OUTPUTS["cutplan"]` | tests; no behavior change for `cutlist` |
 | 1 | **Bars** end to end (done 2026-12-17): specs, 1D packer, `CutPlan`, text, CSV, JSON, bar pages and the buy page of the PDF, the command | a fixture project's tubes give a plan and a PDF I have looked at |
-| 2 | **Sheets**: guillotine packer, grain, cut tree and sequence, sheet pages | the properties of §9 hold on random inputs |
+| 2 | **Sheets** (done 2026-12-17): guillotine packer, grain, cut tree and sequence, sheet pages | the properties of §9 hold on random inputs |
 | 3 | Multiple sizes and prices, `on_hand` leftovers (an offcut of one plan feeds a later one), staged cuts (`--stages 2` for a table saw: rip, then crosscut), mitered bar ends (a miter takes extra length), the true outline of a non-rectangular sheet part drawn (and, later, nested), the studio's cut-plan section (§6a: three endpoints, an assembly-panel section, a click on a piece selects its part) | each on request |
 
 ## 11. Decisions I need from the project owner

@@ -9,7 +9,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from cadder.cutplan.plan import Bar, CutPlan, GroupPlan
+from cadder.cutplan.model import Bar, CutPlan, GroupPlan, Sheet
 
 #: bumped when the data of :func:`plan_dict` changes in a way a client must know about
 SCHEMA = 1
@@ -25,20 +25,21 @@ def _percent(part: float, whole: float) -> str:
 
 
 def group_totals(group: GroupPlan) -> dict[str, float]:
-    """What the group's bars are made of, in mm: ``bought``, ``pieces``, ``kerf``, ``kept`` (offcuts
-    long enough to keep) and ``waste`` (trimmed ends and short remainders)."""
+    """What the group's boards are made of: ``bought``, ``pieces``, ``kerf``, ``kept`` (offcuts
+    worth keeping) and ``waste`` (trimmed edges and small offcuts); in mm for bars, in mm² for
+    sheets."""
     totals = {"bought": 0.0, "pieces": 0.0, "kerf": 0.0, "kept": 0.0, "waste": 0.0}
-    for bar, count in group.boards:
-        totals["bought"] += count * bar.size.length_mm
-        totals["pieces"] += count * bar.pieces_mm
-        totals["kerf"] += count * bar.kerf_total_mm
-        totals["kept"] += count * (bar.offcut_mm if bar.reusable else 0)
-        totals["waste"] += count * bar.waste_mm
+    for board, count in group.boards:
+        totals["bought"] += count * board.bought_amount
+        totals["pieces"] += count * board.pieces_amount
+        totals["kerf"] += count * board.kerf_amount
+        totals["kept"] += count * board.kept_amount
+        totals["waste"] += count * board.waste_amount
     return totals
 
 
 def shares(group: GroupPlan) -> str:
-    """``"pieces 91.2 %, kerf 1.1 %, kept offcuts 0.0 %, waste 7.7 %"``: of the length bought."""
+    """``"pieces 91.2 %, kerf 1.1 %, kept offcuts 0.0 %, waste 7.7 %"``: of what is bought."""
     totals = group_totals(group)
     bought = totals["bought"]
     return (
@@ -47,21 +48,34 @@ def shares(group: GroupPlan) -> str:
     )
 
 
+def sheet_steps(sheet: Sheet) -> list[str]:
+    """The cuts of a sheet in the order to make them, as sentences: ``"3. Crosscut 2440 × 600 at
+    800 from the left edge"`` (rip: along the sheet's long side; crosscut: across it; each cut
+    divides the piece of sheet it names, measured from that piece's edge)."""
+    steps = []
+    for cut in sheet.cuts:
+        _, _, length, width = cut.region
+        kind, edge = ("Rip", "bottom") if cut.axis == "y" else ("Crosscut", "left")
+        steps.append(f"{cut.number}. {kind} {mm(length)} × {mm(width)} at {mm(cut.offset_mm)} from the {edge} edge")
+    return steps
+
+
 def plan_text(plan: CutPlan) -> str:
-    """The plan as text: what to buy, then each group's bars, what is wrong, what was left out."""
+    """The plan as text: what to buy, then each group's boards, what is wrong, what was left out."""
     lines = [f"Cut plan{f' for {plan.name}' if plan.name else ''}"]
     if plan.groups:
         lines += ["", "Buy:"]
         for line in plan.purchase():
             price = "" if line.price is None else f", {mm(line.price)} each, {mm(line.cost or 0)} in all"
             title = line.stock + (f" ({line.material})" if line.material else "")
-            lines.append(f"  {line.count} × {mm(line.size_mm)} mm  {title}{price}")
+            lines.append(f"  {line.count} × {line.size} mm  {title}{price}")
         if plan.total_cost is not None:
             lines.append(f"  Total {mm(plan.total_cost)}")
     for group in plan.groups:
-        bars = f"{group.bar_count} bar{'s' if group.bar_count != 1 else ''}"
-        lines += ["", f"{group.title}: {bars}, kerf {mm(group.spec.kerf_mm)} mm", f"  {shares(group)}"]
-        lines += [_bar_line(bar, count) for bar, count in group.boards]
+        unit = f"{group.kind}{'s' if group.board_count != 1 else ''}"
+        lines += ["", f"{group.title}: {group.board_count} {unit}, kerf {mm(group.spec.kerf_mm)} mm"]
+        lines.append(f"  {shares(group)}")
+        lines += [_board_line(board, count) for board, count in group.boards]
     if plan.problems:
         lines += ["", "Problems:", *(f"  {problem}" for problem in plan.problems)]
     if plan.notes:
@@ -69,26 +83,36 @@ def plan_text(plan: CutPlan) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _bar_line(bar: Bar, count: int) -> str:
-    pieces = " + ".join(f"{placement.label}:{mm(placement.length_mm)}" for placement in bar.placements)
-    leftover = f"{'keep' if bar.reusable else 'waste'} {mm(bar.offcut_mm)}"
-    return f"  {count:>3} × {mm(bar.size.length_mm)}: {pieces}  ({leftover})"
+def _board_line(board: Bar | Sheet, count: int) -> str:
+    if isinstance(board, Bar):
+        pieces = " + ".join(f"{placement.label}:{mm(placement.length_mm)}" for placement in board.placements)
+        leftover = f"{'keep' if board.reusable else 'waste'} {mm(board.offcut_mm)}"
+        return f"  {count:>3} × {mm(board.size.length_mm)}: {pieces}  ({leftover})"
+    pieces = " + ".join(
+        f"{placement.label}:{mm(placement.length_mm)}×{mm(placement.width_mm)}" for placement in board.placements
+    )
+    kept = [f"{mm(offcut.length_mm)}×{mm(offcut.width_mm)}" for offcut in board.offcuts if offcut.reusable]
+    return (
+        f"  {count:>3} × {mm(board.size.length_mm)}×{mm(board.size.width_mm)}: {pieces}  "
+        f"({len(board.cuts)} cuts; keep {', '.join(kept) if kept else 'nothing'})"
+    )
 
 
 def plan_csv(plan: CutPlan) -> str:
-    """The purchase list as CSV: stock, material, size_mm, count, price, cost."""
+    """The purchase list as CSV: stock, material, length_mm, width_mm (empty for bars), count, price, cost."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(["stock", "material", "size_mm", "count", "price", "cost"])
+    writer.writerow(["stock", "material", "length_mm", "width_mm", "count", "price", "cost"])
     for line in plan.purchase():
+        width = "" if line.width_mm is None else mm(line.width_mm)
         price = "" if line.price is None else mm(line.price)
         cost = "" if line.cost is None else mm(line.cost)
-        writer.writerow([line.stock, line.material, mm(line.size_mm), line.count, price, cost])
+        writer.writerow([line.stock, line.material, mm(line.length_mm), width, line.count, price, cost])
     return buffer.getvalue()
 
 
 def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) -> dict[str, object]:
-    """The plan as plain data, millimeters: all a client needs to draw the bars. ``part_id`` turns
+    """The plan as plain data, millimeters: all a client needs to draw the boards. ``part_id`` turns
     a part's name into the id the client knows it by (the studio's)."""
     return {
         "schema": SCHEMA,
@@ -104,6 +128,7 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
                 "stock": line.stock,
                 "material": line.material,
                 "length_mm": line.length_mm,
+                "width_mm": line.width_mm,
                 "count": line.count,
             }
             for line in plan.parts
@@ -112,7 +137,8 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
             {
                 "stock": line.stock,
                 "material": line.material,
-                "size_mm": line.size_mm,
+                "length_mm": line.length_mm,
+                "width_mm": line.width_mm,
                 "count": line.count,
                 "price": line.price,
                 "cost": line.cost,
@@ -125,32 +151,82 @@ def plan_dict(plan: CutPlan, part_id: Callable[[str], str] = lambda name: name) 
 
 def _group_dict(group: GroupPlan, part_id: Callable[[str], str]) -> dict[str, object]:
     return {
-        "kind": "bar",
+        "kind": group.kind,
         "stock": group.stock,
         "material": group.material,
         "kerf_mm": group.spec.kerf_mm,
         "trim_mm": group.spec.trim_mm,
-        "totals_mm": group_totals(group),
+        "grain": getattr(group.spec, "grain", False),
+        "totals": group_totals(group),  # mm for bars, mm² for sheets
         "boards": [
+            _bar_dict(board, count, part_id) if isinstance(board, Bar) else _sheet_dict(board, count, part_id)
+            for board, count in group.boards
+        ],
+    }
+
+
+def _bar_dict(bar: Bar, count: int, part_id: Callable[[str], str]) -> dict[str, object]:
+    return {
+        "count": count,
+        "length_mm": bar.size.length_mm,
+        "price": bar.size.price,
+        "trim_mm": bar.trim_mm,
+        "pieces": [
             {
-                "count": count,
-                "length_mm": bar.size.length_mm,
-                "price": bar.size.price,
-                "trim_mm": bar.trim_mm,
-                "pieces": [
-                    {
-                        "label": placement.label,
-                        "part": part_id(placement.part),
-                        "start_mm": placement.start_mm,
-                        "length_mm": placement.length_mm,
-                    }
-                    for placement in bar.placements
-                ],
-                "cuts": [{"number": cut.number, "at_mm": cut.at_mm} for cut in bar.cuts],
-                "offcut_mm": bar.offcut_mm,
-                "reusable": bar.reusable,
+                "label": placement.label,
+                "part": part_id(placement.part),
+                "start_mm": placement.start_mm,
+                "length_mm": placement.length_mm,
             }
-            for bar, count in group.boards
+            for placement in bar.placements
+        ],
+        "cuts": [{"number": cut.number, "at_mm": cut.at_mm} for cut in bar.cuts],
+        "offcut_mm": bar.offcut_mm,
+        "reusable": bar.reusable,
+    }
+
+
+def _sheet_dict(sheet: Sheet, count: int, part_id: Callable[[str], str]) -> dict[str, object]:
+    return {
+        "count": count,
+        "length_mm": sheet.size.length_mm,
+        "width_mm": sheet.size.width_mm,
+        "price": sheet.size.price,
+        "trim_mm": sheet.trim_mm,
+        "pieces": [
+            {
+                "label": placement.label,
+                "part": part_id(placement.part),
+                "x_mm": placement.x_mm,
+                "y_mm": placement.y_mm,
+                "length_mm": placement.length_mm,
+                "width_mm": placement.width_mm,
+                "turned": placement.turned,
+            }
+            for placement in sheet.placements
+        ],
+        "cuts": [
+            {
+                "number": cut.number,
+                "axis": cut.axis,
+                "at_mm": cut.at_mm,
+                "offset_mm": cut.offset_mm,
+                "start_mm": cut.start_mm,
+                "end_mm": cut.end_mm,
+                "region": list(cut.region),
+            }
+            for cut in sheet.cuts
+        ],
+        "steps": sheet_steps(sheet),
+        "offcuts": [
+            {
+                "x_mm": offcut.x_mm,
+                "y_mm": offcut.y_mm,
+                "length_mm": offcut.length_mm,
+                "width_mm": offcut.width_mm,
+                "reusable": offcut.reusable,
+            }
+            for offcut in sheet.offcuts
         ],
     }
 

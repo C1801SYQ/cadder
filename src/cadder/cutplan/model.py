@@ -1,0 +1,292 @@
+"""The data model of a cut plan (RFC cutplan §5): what to buy and where each piece and cut is.
+
+Plain frozen data, in mm. A *board* is a bar (:class:`Bar`) or a sheet (:class:`Sheet`); a
+:class:`GroupPlan` holds the boards of one stock as layouts with a count (identical boards are one
+layout). Both kinds give the same accounting in their own unit (mm of length, or mm² of area):
+``bought_amount`` = ``pieces_amount`` + ``kerf_amount`` + ``kept_amount`` + ``waste_amount``.
+"""
+
+from collections import Counter
+from dataclasses import dataclass
+
+from cadder.cutplan.spec import BarLength, BarSpec, SheetSize, SheetSpec
+
+
+@dataclass(frozen=True)
+class PlanOptions:
+    """What the caller may change about a plan."""
+
+    kerf_mm: float | None = None  #: replaces every spec's kerf
+    seed: int = 0
+    effort: int = 100  #: restarts of the search (not a time: the plan must not depend on the machine)
+    default_bar_mm: float | None = None  #: the length of bars for bar stock without a spec
+    default_sheet_mm: tuple[float, float] | None = None  #: the size (longer side first) of sheets without a spec
+
+
+@dataclass(frozen=True)
+class PartLine:
+    """A part on the cut list, as the drawings number it: its longer side, and its shorter one
+    if it is cut from sheet."""
+
+    label: int
+    part: str
+    stock: str
+    material: str
+    length_mm: float
+    count: int
+    width_mm: float | None = None
+
+
+# --- bars --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Placement:
+    """A piece on a bar: from ``start_mm`` (from the bar's left end) for ``length_mm``."""
+
+    label: int
+    part: str
+    start_mm: float
+    length_mm: float
+
+
+@dataclass(frozen=True)
+class Cut:
+    """A cut, ``at_mm`` from the bar's left end (the end of the piece: saw on the waste side)."""
+
+    number: int
+    at_mm: float
+
+
+@dataclass(frozen=True)
+class Bar:
+    """One bar and what is cut from it."""
+
+    size: BarLength
+    trim_mm: float  #: taken off each end
+    kerf_mm: float
+    placements: tuple[Placement, ...]
+    cuts: tuple[Cut, ...]
+    offcut_mm: float  #: what is left after the last cut
+    reusable: bool  #: the offcut is long enough to keep
+
+    @property
+    def pieces_mm(self) -> float:
+        """The length of the pieces."""
+        return sum(placement.length_mm for placement in self.placements)
+
+    @property
+    def kerf_total_mm(self) -> float:
+        """What the cuts took away (the last one, of an offcut shorter than a kerf, took less)."""
+        return self.size.length_mm - 2 * self.trim_mm - self.pieces_mm - self.offcut_mm
+
+    @property
+    def waste_mm(self) -> float:
+        """What is neither a piece, a kept offcut nor kerf: the trimmed ends and a short remainder."""
+        return 2 * self.trim_mm + (0 if self.reusable else self.offcut_mm)
+
+    @property
+    def bought_amount(self) -> float:
+        """The bar's length."""
+        return self.size.length_mm
+
+    @property
+    def pieces_amount(self) -> float:
+        """The length of the pieces."""
+        return self.pieces_mm
+
+    @property
+    def kerf_amount(self) -> float:
+        """The length the cuts took."""
+        return self.kerf_total_mm
+
+    @property
+    def kept_amount(self) -> float:
+        """The offcut, if it is long enough to keep."""
+        return self.offcut_mm if self.reusable else 0
+
+    @property
+    def waste_amount(self) -> float:
+        """The trimmed ends and a short remainder."""
+        return self.waste_mm
+
+
+# --- sheets ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SheetPlacement:
+    """A piece on a sheet: its lower left corner at (``x_mm``, ``y_mm``) from the sheet's, ``length_mm``
+    along x (the sheet's long side, the grain) and ``width_mm`` along y. ``turned``: 90° from how the
+    part lies on the cutting sheet (its x along the grain), so only where grain does not matter."""
+
+    label: int
+    part: str
+    x_mm: float
+    y_mm: float
+    length_mm: float
+    width_mm: float
+    turned: bool
+
+
+@dataclass(frozen=True)
+class SheetCut:
+    """A cut through the whole of ``region`` (``x_mm``, ``y_mm``, ``length_mm``, ``width_mm``: the
+    piece of sheet it divides). ``axis`` "x": along the line x = ``at_mm`` (a crosscut, across the
+    sheet's length); "y": along y = ``at_mm`` (a rip, along it). ``at_mm`` is the end of what lies
+    before the cut (saw on the waste side), ``offset_mm`` the same from the region's edge;
+    the cut runs from ``start_mm`` to ``end_mm`` along the other axis."""
+
+    number: int
+    axis: str
+    at_mm: float
+    offset_mm: float
+    start_mm: float
+    end_mm: float
+    region: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class Offcut:
+    """What is left of a sheet where no piece goes: a rectangle, worth keeping if ``reusable``."""
+
+    x_mm: float
+    y_mm: float
+    length_mm: float
+    width_mm: float
+    reusable: bool
+
+    @property
+    def area_mm2(self) -> float:
+        """Its area."""
+        return self.length_mm * self.width_mm
+
+
+@dataclass(frozen=True)
+class Sheet:
+    """One sheet and what is cut from it."""
+
+    size: SheetSize
+    trim_mm: float  #: squared off each edge
+    kerf_mm: float
+    grain: bool
+    placements: tuple[SheetPlacement, ...]
+    cuts: tuple[SheetCut, ...]
+    offcuts: tuple[Offcut, ...]
+
+    @property
+    def bought_amount(self) -> float:
+        """The sheet's area (mm²)."""
+        return self.size.length_mm * self.size.width_mm
+
+    @property
+    def pieces_amount(self) -> float:
+        """The area of the pieces."""
+        return sum(placement.length_mm * placement.width_mm for placement in self.placements)
+
+    @property
+    def kept_amount(self) -> float:
+        """The area of the offcuts worth keeping."""
+        return sum(offcut.area_mm2 for offcut in self.offcuts if offcut.reusable)
+
+    @property
+    def waste_amount(self) -> float:
+        """The trimmed edges and the small offcuts."""
+        trimmed = self.bought_amount - (self.size.length_mm - 2 * self.trim_mm) * (
+            self.size.width_mm - 2 * self.trim_mm
+        )
+        return trimmed + sum(offcut.area_mm2 for offcut in self.offcuts if not offcut.reusable)
+
+    @property
+    def kerf_amount(self) -> float:
+        """The area the saw took."""
+        return self.bought_amount - self.pieces_amount - self.kept_amount - self.waste_amount
+
+
+Board = Bar | Sheet
+
+
+@dataclass(frozen=True)
+class GroupPlan:
+    """The boards of one stock (and material): ``(board, how many identical)``."""
+
+    stock: str
+    material: str
+    spec: BarSpec | SheetSpec
+    boards: tuple[tuple[Bar | Sheet, int], ...]
+
+    @property
+    def title(self) -> str:
+        """``"Square tube 20×20×2 (S235)"``, as the cut list prints it."""
+        return self.stock + (f" ({self.material})" if self.material else "")
+
+    @property
+    def kind(self) -> str:
+        """``"bar"`` or ``"sheet"``."""
+        return "sheet" if isinstance(self.spec, SheetSpec) else "bar"
+
+    @property
+    def board_count(self) -> int:
+        """How many bars or sheets are bought."""
+        return sum(count for _, count in self.boards)
+
+
+@dataclass(frozen=True)
+class PurchaseLine:
+    """Stock to buy: ``count`` bars of ``length_mm``, or sheets of ``length_mm`` × ``width_mm``."""
+
+    stock: str
+    material: str
+    length_mm: float
+    width_mm: float | None
+    count: int
+    price: float | None  #: of one
+
+    @property
+    def cost(self) -> float | None:
+        """``count × price``, if there is a price."""
+        return None if self.price is None else self.count * self.price
+
+    @property
+    def size(self) -> str:
+        """``"3000"`` or ``"2440 × 1220"``."""
+        text = f"{self.length_mm:.2f}".rstrip("0").rstrip(".")
+        if self.width_mm is None:
+            return text
+        return f"{text} × {self.width_mm:.2f}".rstrip("0").rstrip(".")
+
+
+@dataclass(frozen=True)
+class CutPlan:
+    """What to buy and how to cut it. ``problems`` are what could not be planned (no spec for a
+    stock, a piece larger than every sheet); ``notes`` are what was left out on purpose."""
+
+    name: str
+    parts: tuple[PartLine, ...]
+    groups: tuple[GroupPlan, ...]
+    problems: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    options: PlanOptions = PlanOptions()
+
+    def purchase(self) -> list[PurchaseLine]:
+        """The stock to buy, by stock and size."""
+        lines = []
+        for group in self.groups:
+            counts: Counter[BarLength | SheetSize] = Counter()
+            for board, count in group.boards:
+                counts[board.size] += count
+            for size, count in sorted(counts.items(), key=lambda item: (item[0].length_mm, _width(item[0]))):
+                lines.append(
+                    PurchaseLine(group.stock, group.material, size.length_mm, _width(size) or None, count, size.price)
+                )
+        return lines
+
+    @property
+    def total_cost(self) -> float | None:
+        """The price of everything to buy; ``None`` if some stock has no price."""
+        costs = [line.cost for line in self.purchase()]
+        return None if not costs or any(cost is None for cost in costs) else sum(c for c in costs if c is not None)
+
+
+def _width(size: BarLength | SheetSize) -> float:
+    return size.width_mm if isinstance(size, SheetSize) else 0
