@@ -120,7 +120,7 @@ That also gives the cut sequence for free.
   rotation, exact kerf, the cut tree, and several sheet sizes, which is a few hundred lines of
   free-rectangle guillotine packing: placement rules (best short side, best area, best long side) ×
   split rules (shorter or longer leftover axis) × piece orderings, plus seeded perturbations of
-  the order within the time of `--effort`. `rectpack` stays for plates.
+  the order, `--effort` restarts in all. `rectpack` stays for plates.
 * **Cut tree:** the placements are turned back into a guillotine tree (the full-length cut that
   crosses no piece, recursively). Its cuts are numbered breadth-first by sheet region, first cuts
   along the long side (rips), so the sequence is "rip, then crosscut each strip".
@@ -233,10 +233,11 @@ thin glue added later, with no change to the packers or the plan. The rules that
    `values` (the studio's sliders) change part sizes, so a plan is always computed from
    `assembly.model(**values).`, never from a cached file. The studio's `GET /api/project` gains the
    stock names and which ones lack a spec.
-5. **Fast enough to run on request,** or cancelable: the packers take `effort` (a time budget,
-   default about a second) and a `seed`, and are deterministic, so a slider drag can ask for a
-   quick plan (small effort) and a button for a thorough one. The packers use no global state, so
-   a worker may run them in a thread.
+5. **Fast enough to run on request,** and deterministic: the packers take `effort`, a number of
+   seeded restarts of the search, **not a time budget** (a time limit would make the plan depend on
+   the machine, and the same project must give the same bytes). Measured in phase 1: 60 pieces take
+   0.1 s and 120 pieces 0.4 s at the default 100, so a slider drag can ask for a small effort and a
+   button for a larger one. The packers use no global state, so a worker may run them in a thread.
 6. **Errors are data:** unmatched stock, a piece too big for its stock, a bad spec are
    `CutPlan.problems` (a list of strings the CLI turns into an exit code and the studio into a
    banner), not exceptions through the middle of a request. Only a malformed spec (programmer
@@ -279,7 +280,7 @@ Pages are A4 landscape by default (`--paper a4|a3|letter`), with a scale chosen 
 
 ```
 cadder cutplan ASSEMBLY [--out DIR] [--paper a4|a3|letter] [--kerf MM] [--seed N]
-                        [--effort SECONDS] [--default-sheet LxW] [--default-bar L] [--json]
+                        [--effort RESTARTS] [--default-sheet LxW] [--default-bar L] [--json]
 ```
 
 `--kerf` overrides every spec's kerf (a quick "what if the saw is thinner"); `--json` prints the
@@ -318,7 +319,7 @@ sizes, not appearance); I review them by eye once per phase.
 | # | Content | Done when |
 |---|---|---|
 | 0 | `SvgDrawing.text` escaping; `CutPiece.lengthwise`; `Project.stock` registry and `DEFAULT_OUTPUTS["cutplan"]` | tests; no behavior change for `cutlist` |
-| 1 | **Bars** end to end: specs, 1D packer, `CutPlan`, text, CSV, JSON, bar pages and the buy page of the PDF, the command | a fixture project's tubes give a plan and a PDF I have looked at |
+| 1 | **Bars** end to end (done 2026-12-17): specs, 1D packer, `CutPlan`, text, CSV, JSON, bar pages and the buy page of the PDF, the command | a fixture project's tubes give a plan and a PDF I have looked at |
 | 2 | **Sheets**: guillotine packer, grain, cut tree and sequence, sheet pages | the properties of §9 hold on random inputs |
 | 3 | Multiple sizes and prices, `on_hand` leftovers (an offcut of one plan feeds a later one), staged cuts (`--stages 2` for a table saw: rip, then crosscut), mitered bar ends (a miter takes extra length), the true outline of a non-rectangular sheet part drawn (and, later, nested), the studio's cut-plan section (§6a: three endpoints, an assembly-panel section, a click on a piece selects its part) | each on request |
 

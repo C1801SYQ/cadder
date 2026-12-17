@@ -616,6 +616,47 @@ def _cutlist_command(
     typer.echo(cut_list_text(rows), nl=False)
 
 
+def _cutplan_command(
+    ctx: typer.Context,
+    assembly: Annotated[str, typer.Argument(help="The assembly whose cut parts to plan.")],
+    out: OutDir = None,
+    paper: Annotated[str, typer.Option(help="Paper of the PDF: a4, a3 or letter (landscape).")] = "a4",
+    kerf: Annotated[
+        float | None, typer.Option(help="The saw's kerf in mm, for all stock (default: each stock's).")
+    ] = None,
+    seed: Annotated[int, typer.Option(help="Seed of the search: the same seed gives the same plan.")] = 0,
+    effort: Annotated[int, typer.Option(help="Restarts of the search (more: slower, maybe fewer bars).")] = 100,
+    default_bar: Annotated[
+        float | None, typer.Option(help="Length (mm) of bars for stock that Project.stock does not list.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the plan as JSON and write nothing.")] = False,
+) -> None:
+    """Plan how to cut an assembly's parts from stock: what to buy and how to cut it.
+
+    Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json. The stock a
+    project buys is in Project.stock. Exits with 1 if some part could not be planned.
+    """
+    from cadder.cutlist import cut_list
+    from cadder.cutplan import PAPERS, PlanOptions, plan, plan_dict, plan_pdf, plan_text, write_cut_plan
+
+    project: Project = ctx.obj
+    assemblies = project.assemblies()
+    if assembly not in assemblies:
+        raise typer.BadParameter(f"no assembly {assembly!r}; there are: {', '.join(sorted(assemblies))}")
+    if paper not in PAPERS:
+        raise typer.BadParameter(f"paper {paper!r}: one of {', '.join(PAPERS)}")
+    options = PlanOptions(kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar)
+    found = plan(cut_list(assemblies[assembly].model()), project.stock(), options, assembly)
+    if as_json:
+        typer.echo(json.dumps(plan_dict(found), indent=2, ensure_ascii=False))
+    else:
+        for path in write_cut_plan(found, out or project.path("cutplan"), assembly, plan_pdf(found, paper)):
+            typer.echo(f"wrote {shown(project, path)}")
+        typer.echo(plan_text(found), nl=False)
+    if found.problems:
+        raise typer.Exit(1)
+
+
 def _bom_command(
     ctx: typer.Context,
     assembly: Annotated[str | None, typer.Argument(help="The assembly to list; none: the project's root.")] = None,
@@ -770,6 +811,7 @@ _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("diff", _diff_command),
     ("plates", _plates_command),
     ("cutlist", _cutlist_command),
+    ("cutplan", _cutplan_command),
     ("bom", _bom_command),
     ("ipn", _ipn_command),
     ("studio", _studio_command),

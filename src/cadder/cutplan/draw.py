@@ -1,0 +1,245 @@
+"""The cut plan as drawings: a PDF to print and take to the saw (RFC cutplan §7).
+
+Pages are landscape sheets of the chosen paper: first what to buy and the parts' numbers, then the
+bars of each stock, each drawn to scale with its pieces numbered, its cuts numbered and the
+positions to cut at. Everything is drawn from the plan alone (:class:`~cadder.cutplan.plan.CutPlan`).
+"""
+
+from collections.abc import Callable, Sequence
+
+from cadder.cutplan.plan import Bar, CutPlan, GroupPlan
+from cadder.cutplan.report import mm, shares
+from cadder.drawing import SvgDrawing, pdf_bytes, stroke
+
+#: landscape paper sizes (width, height) in mm
+PAPERS: dict[str, tuple[float, float]] = {"a4": (297, 210), "a3": (420, 297), "letter": (279.4, 215.9)}
+
+_MARGIN = 14.0
+_FOOTER = 10.0  # the space kept at the bottom for the page number
+#: pale fills for the parts, by number
+_COLORS = ("#cfe3f5", "#f5dcc4", "#d3ecd0", "#f2d0d8", "#e3dcf2", "#f4eec0", "#c9eceb", "#e6d9cf")
+_CUT_COLOR = "#c0392b"
+_TITLE = 6.0
+_TEXT = 3.2
+_SMALL = 2.5
+
+
+def plan_pdf(plan: CutPlan, paper: str = "a4") -> bytes:
+    """The plan as a PDF: its pages are :func:`plan_pages`."""
+    return pdf_bytes(plan_pages(plan, paper))
+
+
+def plan_pages(plan: CutPlan, paper: str = "a4") -> list[SvgDrawing]:
+    """The pages: what to buy and the parts, then the bars of each group."""
+    if paper not in PAPERS:
+        raise ValueError(f"paper {paper!r}: one of {', '.join(PAPERS)}")
+    width, height = PAPERS[paper]
+    pages = _summary_pages(plan, width, height)
+    for group in plan.groups:
+        pages += _bar_pages(group, width, height)
+    for number, page in enumerate(pages, 1):
+        page.text(_MARGIN, 5, f"{plan.name or 'cut plan'} · cut plan · page {number} of {len(pages)}", size=_SMALL)
+    return pages
+
+
+class _Sheet:
+    """A page that is written to from the top: ``top`` is the distance down from its upper edge."""
+
+    def __init__(self, width: float, height: float) -> None:
+        self.drawing = SvgDrawing(width, height)
+        self.width, self.height = width, height
+
+    def text(self, x: float, top: float, text: str, size: float = _TEXT, anchor: str = "start") -> None:
+        self.drawing.text(x, self.height - top, text, anchor=anchor, size=size)
+
+    def rect(self, x0: float, top0: float, x1: float, top1: float, style: str) -> None:
+        self.drawing.rect(x0, self.height - top1, x1, self.height - top0, style)
+
+    def line(self, x0: float, top0: float, x1: float, top1: float, color: str = "#999", width: float = 0.2) -> None:
+        self.drawing.line(x0, self.height - top0, x1, self.height - top1, color, width)
+
+    @property
+    def bottom(self) -> float:
+        """The lowest ``top`` content may reach."""
+        return self.height - _MARGIN - _FOOTER + 6
+
+
+def _summary_pages(plan: CutPlan, width: float, height: float) -> list[SvgDrawing]:
+    """What to buy, the share of each stock that is used, what is wrong, and the parts' numbers."""
+    pages: list[_Sheet] = []
+
+    def new_page() -> tuple[_Sheet, float]:
+        sheet = _Sheet(width, height)
+        pages.append(sheet)
+        return sheet, _MARGIN + _TITLE
+
+    sheet, top = new_page()
+    sheet.text(_MARGIN, top, f"Cut plan{f' for {plan.name}' if plan.name else ''}", _TITLE)
+    top += 10
+    if plan.purchase():
+        sheet.text(_MARGIN, top, "Buy", 4.5)
+        top += 6
+        columns = [("Stock", 0, "start"), ("Length (mm)", 125, "end"), ("Count", 150, "end"), ("Price", 175, "end")]
+        columns += [("Total", 200, "end")]
+        rows = [
+            (
+                line.stock + (f" ({line.material})" if line.material else ""),
+                mm(line.size_mm),
+                str(line.count),
+                "" if line.price is None else mm(line.price),
+                "" if line.cost is None else mm(line.cost),
+            )
+            for line in plan.purchase()
+        ]
+        if plan.total_cost is not None:
+            rows.append(("Total", "", "", "", mm(plan.total_cost)))
+        sheet, top = _table(sheet, top, columns, rows, new_page)
+        top += 6
+        sheet.text(_MARGIN, top, "How much of it is used", 4.5)
+        top += 6
+        for group in plan.groups:
+            sheet.text(_MARGIN, top, f"{group.title}: {shares(group)}; kerf {mm(group.spec.kerf_mm)} mm")
+            top += 5
+        top += 4
+    for heading, items in (("Problems", plan.problems), ("Notes", plan.notes)):
+        if items:
+            sheet.text(_MARGIN, top, heading, 4.5)
+            top += 6
+            for item in items:
+                sheet.text(_MARGIN, top, item)
+                top += 5
+            top += 4
+    if plan.parts:
+        if top + 30 > sheet.bottom:
+            sheet, top = new_page()
+        sheet.text(_MARGIN, top, "Parts (the numbers on the drawings)", 4.5)
+        top += 6
+        columns = [("No", 0, "start"), ("Part", 14, "start"), ("Length (mm)", 125, "end"), ("Count", 150, "end")]
+        columns += [("Stock", 160, "start")]
+        rows = [
+            (
+                str(line.label),
+                line.part,
+                mm(line.length_mm),
+                str(line.count),
+                line.stock + (f" ({line.material})" if line.material else ""),
+            )
+            for line in plan.parts
+        ]
+        sheet, top = _table(sheet, top, columns, rows, new_page)
+    return [page.drawing for page in pages]
+
+
+def _table(
+    sheet: _Sheet,
+    top: float,
+    columns: Sequence[tuple[str, float, str]],
+    rows: Sequence[Sequence[str]],
+    new_page: Callable[[], tuple[_Sheet, float]],
+) -> tuple[_Sheet, float]:
+    """A table from ``top``: columns are ``(header, x from the left margin, anchor)``; it goes on
+    a new page (``new_page()``) when the page is full."""
+    pitch = 4.8
+
+    def header(page: _Sheet, at: float) -> float:
+        for title, offset, anchor in columns:
+            page.text(_MARGIN + offset, at, title, _SMALL, anchor)
+        page.line(_MARGIN, at + 1.5, page.width - _MARGIN, at + 1.5)
+        return at + pitch + 1
+
+    top = header(sheet, top)
+    for row in rows:
+        if top > sheet.bottom:
+            sheet, top = new_page()
+            top = header(sheet, top)
+        for (_, offset, anchor), value in zip(columns, row, strict=True):
+            sheet.text(_MARGIN + offset, top, value, _TEXT, anchor)
+        top += pitch
+    return sheet, top
+
+
+def _color(label: int) -> str:
+    return _COLORS[(label - 1) % len(_COLORS)]
+
+
+def _bar_pages(group: GroupPlan, width: float, height: float) -> list[SvgDrawing]:
+    """The group's bars, all to one scale (the longest bar fills the page's width), as many per
+    page as fit."""
+    longest = max(bar.size.length_mm for bar, _ in group.boards)
+    scale = (width - 2 * _MARGIN) / longest
+    pages: list[_Sheet] = []
+    sheet: _Sheet | None = None
+    top = 0.0
+    for bar, count in group.boards:
+        cuts_text = _cuts_text(bar)
+        block = 8 + 5 + 14 + 5 + 3.6 * len(cuts_text) + 6  # header, cut numbers, strip, spacing, text
+        if sheet is None or top + block > sheet.bottom:
+            sheet = _Sheet(width, height)
+            pages.append(sheet)
+            sheet.text(_MARGIN, _MARGIN + _TITLE, f"{group.title}", _TITLE)
+            sheet.text(
+                _MARGIN, _MARGIN + _TITLE + 6, f"kerf {mm(group.spec.kerf_mm)} mm · scale 1 : {1 / scale:.0f}", _SMALL
+            )
+            top = _MARGIN + _TITLE + 16
+        draw_bar(sheet.drawing, _MARGIN, sheet.height - top, bar, count, scale)
+        for index, line in enumerate(cuts_text):
+            sheet.text(_MARGIN, top + 8 + 5 + 14 + 5 + 3.6 * index, line, _SMALL)
+        top += block
+    return [page.drawing for page in pages]
+
+
+def _cuts_text(bar: Bar) -> list[str]:
+    """Where to cut, from the left end, as lines of text: ``"1: 780 · 2: 1 563 ..."``."""
+    if not bar.cuts:
+        return ["No cut: the piece is the whole bar"]
+    words = [f"{cut.number}: {mm(cut.at_mm)}" for cut in bar.cuts]
+    lines = ["Cut at (mm from the left end, on the waste side of the mark): "]
+    for word in words:
+        if len(lines[-1]) + len(word) > 130:
+            lines.append("")
+        lines[-1] += word + "   "
+    return lines
+
+
+def draw_bar(drawing: SvgDrawing, left: float, top_y: float, bar: Bar, count: int, scale: float) -> None:
+    """One bar with its upper-left corner of the heading at (``left``, ``top_y``) in the
+    drawing's own coordinates (y up): a heading, the numbered cuts, the strip with its pieces
+    (number and length) and the offcut. ``scale`` is sheet mm per bar mm."""
+    height = 14.0
+    strip_top = top_y - 8 - 5
+    strip_bottom = strip_top - height
+    heading = f"{count} × {mm(bar.size.length_mm)} mm" + (f"   offcut {mm(bar.offcut_mm)}" if bar.offcut_mm else "")
+    drawing.text(left, top_y - 4, heading, size=_TEXT + 0.6)
+    outline = stroke("#333", 0.3, fill="#f4f4f4")
+    drawing.rect(left, strip_bottom, left + scale * bar.size.length_mm, strip_top, outline)
+    for placement in bar.placements:
+        x0 = left + scale * placement.start_mm
+        x1 = x0 + scale * placement.length_mm
+        drawing.rect(x0, strip_bottom, x1, strip_top, stroke("#333", 0.25, fill=_color(placement.label)))
+        middle = (x0 + x1) / 2
+        drawing.text(middle, strip_top - 6, str(placement.label), anchor="middle", size=4)
+        if x1 - x0 >= 11:
+            drawing.text(middle, strip_bottom + 2.5, mm(placement.length_mm), anchor="middle", size=_SMALL)
+    previous = -1e9
+    for cut in bar.cuts:
+        x = left + scale * cut.at_mm
+        drawing.line(x, strip_bottom - 1, x, strip_top + 2, _CUT_COLOR, 0.3)
+        if x - previous >= 5:  # numbers that would overlap are left to the list below
+            drawing.text(x, strip_top + 3, str(cut.number), anchor="middle", size=_SMALL)
+            previous = x
+    if bar.offcut_mm * scale >= 14:
+        drawing.text(
+            left + scale * (bar.size.length_mm - bar.trim_mm - bar.offcut_mm / 2),
+            strip_bottom + 2.5,
+            "keep" if bar.reusable else "waste",
+            anchor="middle",
+            size=_SMALL,
+        )
+
+
+def bar_svg(bar: Bar, count: int = 1, width_mm: float = 270) -> str:
+    """One bar as an SVG of its own, ``width_mm`` wide (for a page that shows a single bar)."""
+    scale = (width_mm - 2 * _MARGIN) / bar.size.length_mm
+    drawing = SvgDrawing(width_mm, 36)
+    draw_bar(drawing, _MARGIN, 34, bar, count, scale)
+    return drawing.to_svg()
