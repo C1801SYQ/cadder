@@ -31,7 +31,7 @@ from cadder.fem.ccx import (
 )
 from cadder.fem.mesh import Mesh, TriFace
 from cadder.fem.mobility import Hold, free_motions, null_motions
-from cadder.part import FemSpec, force_axis, push_axis
+from cadder.part import FemSpec, LoadCase, force_axis, push_axis
 from cadder.types import Vec3
 
 #: Cores CalculiX may use in total (the performance cores of a laptop).
@@ -435,11 +435,13 @@ def solve_cases(
     bonds: Sequence[BondTie] = (),
     seed: Solved | None = None,
     limit_s: float | None = None,
+    cases: Sequence[LoadCase] | None = None,
 ) -> Solved:
-    """Solve every load case of ``spec`` on ``mesh``, made of ``bodies`` tied by ``bonds``, each
-    CalculiX run within ``limit_s`` CPU seconds (``None``: no limit); the push-only supports'
-    contact search starts from where it ended on ``seed`` (a coarser mesh of the same subject), if
-    given. When a load case fails, those solved beside it are stopped."""
+    """Solve the load cases of ``spec`` (only ``cases``, if given) on ``mesh``, made of ``bodies``
+    tied by ``bonds``, each CalculiX run within ``limit_s`` CPU seconds (``None``: no limit); the
+    push-only supports' contact search starts from where it ended on ``seed`` (a coarser mesh of
+    the same subject), if given. When a load case fails, those solved beside it are stopped."""
+    cases = spec.load_cases if cases is None else cases
     supports = applied.support_nodes(mesh, spec.supports)
     # a glued face is inside the joint: a support region reaching it doesn't hold it (CalculiX
     # would leave the bond's forces on such a node out of the reactions)
@@ -463,7 +465,7 @@ def solve_cases(
     forces: dict[str, Forces] = {}
     body: dict[str, Forces] = {}
     accelerations: dict[str, Vec3 | None] = {}
-    for case in spec.load_cases:
+    for case in cases:
         f, acceleration = applied.case_loads(mesh, case, ties)
         forces[case.name], accelerations[case.name] = f, acceleration
         body[case.name] = {} if acceleration is None else applied.body_forces(mesh, bodies, acceleration)
@@ -478,7 +480,7 @@ def solve_cases(
     preload = applied.preload_forces(mesh, spec.supports)
     base_of: dict[str, tuple[str, float]] = {}
     bases: list[str] = []
-    for case in spec.load_cases:
+    for case in cases:
         for earlier in bases:
             k = (
                 None
@@ -544,7 +546,7 @@ def solve_cases(
                 raise failure
         solved = dict(zip(bases, (f.result() for f in futures), strict=True))
         results, active = {}, {}
-        for case in spec.load_cases:
+        for case in cases:
             base, k = base_of.get(case.name, (case.name, 1.0))
             if base != case.name:
                 log(f"    {case.name}: {k:g} × {base} (linear, not solved again)")
