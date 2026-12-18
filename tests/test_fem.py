@@ -963,7 +963,7 @@ def test_each_mesh_starts_its_contact_search_from_the_rougher_ones_and_ends_wher
     tmp_path, part, most_fine_solves
 ):
     stl = tmp_path / "beam.stl"
-    write_box_stl(stl, PYTHONSCAD_BOX)
+    write_box_stl(stl, FIXED_BOX)
 
     def run(seed: bool) -> tuple[FemResult, dict[str, int]]:
         options = RunOptions(size=4.0, refine="always", graded=False, seed_contact=seed)
@@ -1050,9 +1050,9 @@ def seated_beam_part(load_z: float, clearance: float) -> PrintedPart:
 SHUFFLED_BOX = "756 762 157 213 173 465 372 045 064 260 510 012"
 
 
-#: The same box as PythonSCAD writes it. A test that counts CalculiX solves on a mesh of the box uses
-#: these diagonals, not the exporting backend's: the count follows the mesh, which follows them.
-PYTHONSCAD_BOX = "357 531 064 602 051 504 567 654 637 362 032 301"
+#: The same box with other diagonals, fixed. A test that counts CalculiX solves on a mesh of the box
+#: uses these, not the exporting backend's: the count follows the mesh, which follows them.
+FIXED_BOX = "357 531 064 602 051 504 567 654 637 362 032 301"
 
 
 def write_box_stl(path: Path, triangles: str) -> None:

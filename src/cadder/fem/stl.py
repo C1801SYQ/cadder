@@ -1,4 +1,4 @@
-"""STL cleaning for the mesher: PythonSCAD leaves slivers that gmsh and CalculiX choke on."""
+"""STL cleaning for the mesher: mesh booleans leave slivers that gmsh and CalculiX choke on."""
 
 import re
 from collections.abc import Sequence

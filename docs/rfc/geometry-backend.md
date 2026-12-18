@@ -1,6 +1,6 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phases 1–4 done, phase 5 half done (occt is the default; PythonSCAD deprecated, not yet removed)** (2026-12-15). Scope decisions are below; phases in §6.
+Status: **draft, refined; phases 1–5 done (occt is the only backend; PythonSCAD removed, #41)** (2026-12-18). Scope decisions are below; phases in §6.
 
 **Decisions so far** (all but the build-time budget, §8)
 
@@ -371,6 +371,11 @@ passes on both backends.
   the CSG renders and
   `cadder csg`, the `pythonscad` extra and the CI job. The facade's types still come from the
   PythonSCAD stubs; they move into `cadder.cad` then.
+- **Done (2026-12-18, #41):** once the projects had moved to `cadder.cad`, the
+  PythonSCAD backend, its stubs, the CSG renders, `cadder csg`, the `pythonscad` extra, `PYTHONSCAD`,
+  `CADDER_BACKEND`, `CADDER_FN` and `FN` / `FN_HOLE` went, and so did the CI job. `cadder.cad` exports the
+  OCCT backend's names and types. The parity tests now compare with the numbers PythonSCAD gave
+  (`tests/data/cad_reference.json`). `cadder diff` can't build revisions from before a project's migration.
 
 ## 15. Meshes first, the B-rep for STEP (2026-12-14)
 

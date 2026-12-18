@@ -3,8 +3,7 @@
 A part is one solid in its model frame (or, with ``print_frame``, as it is printed); an assembly
 is a tree of the assembly model's instances, each placed by its matrix, with every distinct part
 stored once however often it is placed, the faces' colors, and the instance paths as names
-(``gantry/carriage/wheel_0``). Needs the OpenCASCADE backend (``CADDER_BACKEND=occt``): STEP is a
-B-rep format, and PythonSCAD only has meshes.
+(``gantry/carriage/wheel_0``).
 """
 
 from __future__ import annotations
@@ -72,8 +71,6 @@ def export_steps(
 ) -> list[Path]:
     """Export parts and assemblies of the project as STEP (default: its assemblies and the parts it
     makes); returns the paths."""
-    if cad.BACKEND != "occt":
-        raise RuntimeError("STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default")
     project.check_design()
     parts, assemblies = project.parts(), project.assemblies()
     default = [*(n for n, p in parts.items() if p.kind.made), *(n for n in assemblies if n not in parts)]

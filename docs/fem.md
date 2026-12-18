@@ -195,7 +195,7 @@ installed, `ccx` or `ccx_2.xx` (Homebrew's name) on `PATH`, and FreeCAD's bundle
 same results but solves on one core, about half as fast. Both builds have only the SPOOLES solver. A
 `ccx` you built with PaStiX or PARDISO is used with `CADDER_CCX=/path/to/ccx cadder fem NAME
 --solver PASTIX`; if that `ccx` lacks the solver, the check stops at once and says so. The part is
-exported in its analysis frame with 20-facet holes (`CADDER_FN=20`, in a subprocess), cleaned,
+exported in its analysis frame with 20-facet holes (`CADDER_MESH_ANGLE`, in a subprocess), cleaned,
 meshed (quadratic tetrahedra, fine near loads and supports; see *Meshing* below) and solved per
 load case. A second,
 finer mesh is solved only when some criterion is between **0.6 and 1.6** of its limit (or with

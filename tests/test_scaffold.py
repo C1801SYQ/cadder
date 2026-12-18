@@ -61,7 +61,7 @@ def test_init_writes_a_project_that_passes_its_own_tests(tmp_path: Path) -> None
         capture_output=True,
         text=True,
     )
-    assert types.returncode == 0, types.stdout  # pythonscad's types come from cadder's pythonscad-stubs
+    assert types.returncode == 0, types.stdout  # cadder.cad's types come from cadder itself
     lint = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "--no-cache", "."], cwd=project, capture_output=True, text=True
     )

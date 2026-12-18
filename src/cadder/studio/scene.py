@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from cadder.project import Project
     from cadder.types import Matrix
 
-#: The colors PythonSCAD gives faces nobody colored (its default and back faces): the viewer
+#: The colors OpenSCAD gives faces nobody colored (its default and back faces): the viewer
 #: paints those with the instance's color or a default
 UNCOLORED = ((0.976, 0.843, 0.173), (0.616, 0.796, 0.318))
 MESH_MAGIC = b"CDM1"

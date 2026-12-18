@@ -1,4 +1,4 @@
-"""PNG renders of solids with VTK (the OpenCASCADE backend's equivalent of the PythonSCAD app's).
+"""PNG renders of solids with VTK.
 
 The solids' meshes (:meth:`cadder.cad.Solid.mesh`, in their face colors) are drawn off screen from
 the same camera angles ``cadder.render.INSPECT_VIEWS`` names, in OpenSCAD's convention: ``(rx, 0,
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from cadder.cad import Solid
 
-#: Image size, background (the PythonSCAD renders' "Tomorrow" scheme) and field of view (degrees)
+#: Image size, background (OpenSCAD's "Tomorrow" color scheme) and field of view (degrees)
 IMAGE_SIZE = (1600, 1200)
 BACKGROUND = (248 / 255, 248 / 255, 248 / 255)
 VIEW_ANGLE = 22.5

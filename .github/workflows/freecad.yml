@@ -17,8 +17,6 @@ permissions:
 jobs:
   freecad:
     runs-on: ubuntu-latest
-    env:
-      CADDER_BACKEND: occt
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

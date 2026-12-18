@@ -578,9 +578,8 @@ class Part(Component):
         """The part on the cut list, measured on its output geometry (:meth:`print_solid`, which
         should lie along the axes): a cut part's length is its longest side, a sheet part's
         outline its two longest sides and its thickness the shortest. The sides are the solid's
-        own bounding box: exact on the OpenCASCADE backend (a round sheet, or one with holes, is not
-        measured on its facets: the B-rep of a boolean result is built for it, and if that fails the
-        mesh is measured), the mesh's on PythonSCAD.
+        own exact bounding box (a round sheet, or one with holes, is not measured on its facets: the
+        B-rep of a boolean result is built for it, and if that fails the mesh is measured).
 
         A sheet part's x axis in the output frame is the grain direction (the cutting sheet's
         long side), so ``lengthwise`` says whether its longer side is along the grain; a sheet part that is

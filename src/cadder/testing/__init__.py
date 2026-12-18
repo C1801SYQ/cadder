@@ -1,4 +1,4 @@
-"""Measurements on PythonSCAD solids, for a project's tests.
+"""Measurements on solids (:class:`cadder.cad.Solid`), for a project's tests.
 
 Everything works on the solid's mesh, so no STL export is needed. A solid's mesh is extracted once
 and kept (solids are never modified in place), and solids are intersected as manifold3d meshes,

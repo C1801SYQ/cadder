@@ -1,4 +1,4 @@
-"""The OpenCASCADE backend: exact (B-rep) solids built with build123d, with PythonSCAD's semantics.
+"""The OpenCASCADE backend: exact (B-rep) solids built with build123d, with OpenSCAD's semantics.
 
 A 3D :class:`Solid` is worked on as a triangle mesh (:mod:`cadder.cad._mesh`, manifold3d):
 booleans, hulls, measuring, renders and STL take milliseconds. It also remembers how it was
@@ -6,12 +6,11 @@ made, and builds its exact B-rep from that only when something needs it: STEP ex
 and extrusions are B-rep solids from the start, and 2D sketches are B-rep faces throughout.
 
 Colors are kept per face: a face a boolean splits keeps its color, a face a tool makes takes
-the tool's, as PythonSCAD does. ``fn=`` is accepted and ignored: circles are exact in the B-rep,
+the tool's, as OpenSCAD does. ``fn=`` is accepted and ignored: circles are exact in the B-rep,
 and the tessellation tolerance (``CADDER_MESH_TOL``) says how finely meshes cut them.
 
-Known differences from the PythonSCAD backend (``docs/rfc/geometry-backend.md``): round holes
-have more facets than its 64-gons, so volumes and meshes differ slightly; ``linear_extrude`` has
-no twist or scale.
+Known differences from OpenSCAD (``docs/rfc/geometry-backend.md``): round holes are exact, not
+polygons; ``linear_extrude`` has no twist or scale.
 
 OpenCASCADE can get a boolean of 3D solids wrong without saying so (tangent or nearly coincident
 surfaces): it returns an invalid solid, one that cannot be meshed, or one with a piece missing. So
@@ -79,7 +78,7 @@ ONE_AT_A_TIME_MAX = 50
 RGBA = tuple[float, float, float, float]
 Vec = Sequence[float]
 
-#: What PythonSCAD paints faces nobody colored, when others in the same object are
+#: What OpenSCAD paints faces nobody colored, when others in the same object are
 UNCOLORED: RGBA = (0.9764705896377563, 0.843137264251709, 0.1725490242242813, 1.0)
 
 __all__ = [
@@ -371,19 +370,19 @@ class Solid:
         return _boolean(BRepAlgoAPI_Fuse, self, _many(other))
 
     def __add__(self, other: Solid | Sequence[Solid] | Vec) -> Solid:
-        """The union, or (with a vector of numbers) this moved by it, as PythonSCAD does."""
+        """The union, or (with a vector of numbers) this moved by it."""
         if _is_vector(other):
             return self.translate(other)
         return self | other
 
     def __mul__(self, factor: float | Vec) -> Solid:
-        """This scaled by a factor (or a vector of equal factors), as PythonSCAD does."""
+        """This scaled by a factor (or a vector of equal factors)."""
         if _is_number(factor) or _is_vector(factor):
             return self.scale(factor)
         return NotImplemented
 
     def __sub__(self, other: Solid | Sequence[Solid] | Vec) -> Solid:
-        """The difference, or (with a vector of numbers) this moved by its opposite, as PythonSCAD does."""
+        """The difference, or (with a vector of numbers) this moved by its opposite."""
         if _is_vector(other):
             return self.translate([-float(c) for c in other])
         return _boolean(BRepAlgoAPI_Cut, self, _many(other))
@@ -440,14 +439,14 @@ class Solid:
 
     @property
     def size(self) -> tuple[float, float, float]:
-        """The extent of the bounding box along x, y and z (PythonSCAD's ``.size``)."""
+        """The extent of the bounding box along x, y and z."""
         low, high = self._extent()
         x, y, z = (float(v) for v in high - low)
         return x, y, z
 
     @property
     def position(self) -> tuple[float, float, float]:
-        """The lowest corner of the bounding box (PythonSCAD's ``.position``)."""
+        """The lowest corner of the bounding box."""
         x, y, z = (float(v) for v in self._extent()[0])
         return x, y, z
 
