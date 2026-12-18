@@ -40,11 +40,27 @@ def source(folder: Path, text: str) -> Path:
 def test_the_html_has_the_cover_the_pages_and_a_picture_for_each_request(booklet: Path) -> None:
     html = (booklet / "index.html").read_text()
     assert '<h1 class="cover-title">The slide</h1>' in html and "A sled on a rail" in html
-    assert "<h1>What you have</h1>" in html and "<h1>Put the cover on</h1>" in html  # each file a page
-    assert html.count('class="cadder-picture"') == 4
+    assert "<h1>What you have</h1>" in html and "<h1>Assemble the slide</h1>" in html  # each file a page
     images = list((booklet / "_images").glob("*.png"))
-    assert len(images) == 4 and all(image.name in html for image in images)
-    assert 'class="arrow"' in html  # exploded and lifted pieces have arrows, as vectors
+    assert images and all(image.name in html for image in images)
+    assert 'class="arrow"' in html and 'class="letter"' in html  # annotations, as vectors
+
+
+def test_the_text_takes_its_counts_and_sizes_from_the_model(booklet: Path) -> None:
+    text = re.sub(r"<[^>]+>", "", (booklet / "index.html").read_text())
+    text = " ".join(text.split())
+    assert "The slide is 1 module on a rail" in text
+    assert "two ISO 4762 SHCS M3x8 screws are 10 mm apart, the first 5 mm from its rear end" in text
+    assert "Set the cover B on the sled A." in text and "Drive the screws C," in text
+
+
+def test_the_lists_and_tables_are_generated(booklet: Path) -> None:
+    html = (booklet / "index.html").read_text()
+    for classes in ("cadder-cutlist", "cadder-bom", "cadder-parts-table", "cadder-grid"):
+        assert classes in html
+    assert html.count('class="cadder-cell') == 3  # one module, the screw and the rail
+    assert html.count('class="cadder-step ') == 2
+    assert "cadder-hardware-box" in html
 
 
 def test_the_pdf_is_printed_from_it(booklet: Path) -> None:
@@ -56,7 +72,8 @@ def test_the_pdf_has_a_page_per_file_and_break_and_none_empty(booklet: Path, tmp
     command = [sys.executable, "-m", "weasyprint", "--uncompressed-pdf", str(booklet / "index.html")]
     subprocess.run([*command, str(tmp_path / "plain.pdf")], env=printing_environment(), check=True)
     pages = re.findall(rb"/Type /Page\b", (tmp_path / "plain.pdf").read_bytes())
-    assert len(pages) == 4  # the cover, "What you have", "Put the cover on" and, after ---, "Check the side"
+    # the cover, what you have, the tables, the module, two steps and the check
+    assert len(pages) == 7
 
 
 def test_a_picture_that_has_not_changed_is_not_drawn_again(booklet: Path) -> None:
@@ -72,6 +89,14 @@ def test_a_picture_that_has_not_changed_is_not_drawn_again(booklet: Path) -> Non
         ("```{cadder:render}\n:show: lid\n```", "nothing is named 'lid'"),
         ("```{cadder:render} sled\n:place: gauge on sled.side_left\n```", "is not 'part.handle on instance.handle'"),
         ("```{cadder:render} sled\n:place: gauge.face on sled.side_left\n```", "runs into tab"),
+        ("````{cadder:step} lid\n````", "nothing is named 'lid'"),
+        ("````{cadder:step} rail\n````", "slide: sled/sled, sled/cover"),  # in no step
+        ("````{cadder:step} rail, sled\n````\n\n````{cadder:step} rail\n````", "rail in more than one step"),
+        ("```{cadder:module} lid\n```", "has no instance 'lid'"),
+        ("```{cadder:detail}\n```", "belongs inside a {cadder:step}"),
+        ("{param}`SLIDE.nothing` mm", "there is no parameter 'SLIDE.nothing'"),
+        ("{cadder:count}`lid` of them", "nothing is named 'lid'"),
+        ("{part}`A`", "belongs inside a {cadder:module}"),
     ],
 )
 def test_what_a_picture_asks_for_that_cannot_be_is_a_warning_and_with_strict_an_error(

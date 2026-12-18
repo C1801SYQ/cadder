@@ -54,12 +54,13 @@ def select(shown: Sequence[Piece], *patterns: str) -> list[Piece]:
     names nothing is an error.
     """
     for pattern in patterns:
-        if not any(_named(piece.path, pattern) for piece in shown):
+        if not any(named(piece.path, pattern) for piece in shown):
             raise KeyError(f"nothing is named {pattern!r} (pieces: {', '.join(p.path for p in shown) or 'none'})")
-    return [piece for piece in shown if any(_named(piece.path, pattern) for pattern in patterns)]
+    return [piece for piece in shown if any(named(piece.path, pattern) for pattern in patterns)]
 
 
-def _named(path: str, pattern: str) -> bool:
+def named(path: str, pattern: str) -> bool:
+    """Whether ``pattern`` (:func:`select`) names the instance at ``path``."""
     names, wanted = path.split("/"), pattern.split("/")
     return len(wanted) <= len(names) and all(
         fnmatchcase(name, glob) for name, glob in zip(names, wanted, strict=False)
@@ -78,7 +79,7 @@ def explode(shown: Sequence[Piece], moves: Mapping[str, Vec3]) -> list[Piece]:
         select(shown, pattern)
     moved = []
     for piece in shown:
-        vectors = [vector for pattern, vector in moves.items() if _named(piece.path, pattern)]
+        vectors = [vector for pattern, vector in moves.items() if named(piece.path, pattern)]
         if vectors:
             piece = replace(piece, solid=piece.solid.translate(np.sum(vectors, axis=0).tolist()))
         moved.append(piece)

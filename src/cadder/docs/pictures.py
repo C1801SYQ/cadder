@@ -21,14 +21,18 @@ import numpy as np
 
 import cadder.illustrate
 import cadder.render_vtk
+from cadder.docs.model import Models, contacts, is_hardware, under, units, way_out
 from cadder.illustrate import (
     GHOST,
+    HIGHLIGHT,
     Arrow,
     ArrowStyle,
+    Letter,
     Piece,
     arrow_to,
     bounds,
     explode,
+    named,
     overlaps,
     paint,
     pieces,
@@ -38,6 +42,7 @@ from cadder.illustrate import (
 )
 from cadder.illustrate.annotate import png_bytes
 from cadder.project import Project, load_project
+from cadder.render_vtk import scene as meshed
 from cadder.types import Vec3
 
 if TYPE_CHECKING:
@@ -67,6 +72,14 @@ class PictureRequest:
     lift: float = 0.0
     arrow: str = "#ffffff"
     arrow_outline: str = "#373e4a"
+    #: a step's patterns: what it adds, and what earlier steps have added (drawn grey). Given,
+    #: only those are drawn, and what is new is pulled out the way it goes in
+    new: tuple[str, ...] = ()
+    before: tuple[str, ...] = ()
+    only: tuple[str, ...] = ()  #: of a step's pieces, draw just these
+    #: a module's instance path: only it is drawn, exploded; the patterns are relative to it
+    base: str = ""
+    letters: tuple[tuple[str, str], ...] = ()  #: piece path and its letter
 
 
 @dataclass(frozen=True)
@@ -78,6 +91,7 @@ class Scene:
     focus: list[Piece] | None
     arrows: list[Arrow]
     warnings: list[str]
+    letters: list[Letter]
 
 
 @dataclass(frozen=True)
@@ -97,26 +111,28 @@ def expand_braces(pattern: str) -> list[str]:
     return [done for choice in found[1].split(",") for done in expand_braces(head + choice.strip() + tail)]
 
 
-def build_scene(project: Project, request: PictureRequest, models: dict[str, AssemblyModel]) -> Scene:
-    """The pieces, focus and arrows of ``request``. ``models`` keeps the built assemblies.
+def build_scene(project: Project, request: PictureRequest, models: Models) -> Scene:
+    """The pieces, focus, arrows and letters of ``request``.
 
     A name the project or the model doesn't have is a ``KeyError`` or ``ValueError``.
     """
     name = request.target or project.root_assembly
     if name is None:
         raise ValueError("name an assembly or a part: the project has no root_assembly")
-    warnings: list[str] = []
     model = None
     if name in project.assemblies():
-        if name not in models:
-            models[name] = project.assemblies()[name].model()
-        model = models[name]
+        model = models.assembly(name)
         shown = pieces(model)
     elif name in project.parts():
         part = project.parts()[name]
         shown = [Piece(name, part.solid(), part)]
     else:
         raise KeyError(f"no assembly or part is named {name!r}")
+    if request.new or request.base:
+        if model is None:
+            raise ValueError(f"steps and modules are of an assembly, and {name} is a part")
+        return _built_up(project, request, model, shown)
+    warnings: list[str] = []
     if request.show:
         shown = select(shown, *request.show)
     if request.ghost:
@@ -132,7 +148,133 @@ def build_scene(project: Project, request: PictureRequest, models: dict[str, Ass
         if request.lift:
             arrows.append(arrow_to([placed], lifted_by))
     focus = select(shown, *request.focus) if request.focus else None
-    return Scene(shown, focus, arrows, warnings)
+    return Scene(shown, focus, arrows, warnings, [])
+
+
+def _built_up(project: Project, request: PictureRequest, model: AssemblyModel, every: list[Piece]) -> Scene:
+    """A step's or a module's scene: what is new is pulled out the way it goes in (``:explode:``
+    says otherwise), and drawn in front of what is already there."""
+    base = f"{request.base}/" if request.base else ""
+    explicit = [(base + pattern, vector) for pattern, vector in request.explode]
+    if request.base:
+        shown = select(every, request.base)
+        moving = units([p.path for p in shown], [f"{base}*"]) or [request.base]
+        already: list[str] = []
+    else:
+        already = [p.path for p in select(every, *request.before)] if request.before else []
+        shown = select(every, *request.before, *request.new)
+        moving = units([p.path for p in shown if p.path not in already], request.new)
+    if request.only:
+        shown = select(shown, *request.only)
+    parts = {piece.path: piece.part for piece in every}
+    hardware = {unit for unit in moving if is_hardware(part for path, part in parts.items() if under(path, unit))}
+    moves = _moves(request, model, shown, moving, hardware, set(already), explicit)
+
+    painted = []
+    for piece in shown:
+        if piece.path in already:
+            piece = paint([piece], GHOST)[0]
+        elif not request.base and any(under(piece.path, unit) for unit in hardware):
+            piece = paint([piece], HIGHLIGHT)[0]
+        painted.append(piece)
+    shown = [
+        moved
+        for piece in painted
+        for moved in explode([piece], {unit: by for unit, by in moves.items() if under(piece.path, unit)})
+    ]
+    arrows = []
+    for group, by in _axes(shown, moves, hardware):
+        moved = [p for p in shown if any(under(p.path, unit) for unit in group)]
+        # thinner for hardware and in a module's drawing, where arrows are short and many
+        arrows.append(arrow_to(moved, by, weight=0.6 if request.base or group[0] in hardware else 1.0))
+
+    letters: dict[tuple[str, tuple[float, ...]], list[Piece]] = {}
+    lettered = dict(request.letters)
+    for piece in shown:
+        if piece.path in lettered:
+            by = next((by for unit, by in moves.items() if under(piece.path, unit)), (0, 0, 0))
+            letters.setdefault((lettered[piece.path], tuple(np.round(by, 1))), []).append(piece)
+    marks = [Letter(_middle(group), letter) for (letter, _), group in letters.items()]
+
+    warnings: list[str] = []
+    if request.place:
+        placed, lifted_by = _placed(project, request, model, shown, warnings)
+        shown = [*shown, placed]
+        if request.lift:
+            arrows.append(arrow_to([placed], lifted_by))
+    focus = select(shown, *(base + pattern for pattern in request.focus)) if request.focus else None
+    return Scene(shown, focus, arrows, warnings, marks)
+
+
+def _moves(
+    request: PictureRequest,
+    model: AssemblyModel,
+    shown: list[Piece],
+    moving: list[str],
+    hardware: set[str],
+    already: set[str],
+    explicit: list[tuple[str, Vec3]],
+) -> dict[str, Vec3]:
+    """How far each unit that moves is pulled out: as ``explicit`` says, else along the normal of
+    the face it sits on."""
+    for pattern, _ in explicit:
+        select(shown, pattern)
+    found = contacts(model)
+    points = meshed([piece.solid for piece in shown])[0]
+    reach = float(np.linalg.norm(np.ptp(points, axis=0)))
+    there = set(already)
+    #: what hardware goes into: what was there, and what else the step adds
+    made = {p.path for p in shown if not any(under(p.path, unit) for unit in hardware)}
+    moves: dict[str, Vec3] = {}
+    for unit in moving:
+        own = [p for p in shown if under(p.path, unit)]
+        if not own:
+            continue
+        given = [vector for pattern, vector in explicit if any(named(p.path, pattern) for p in own)]
+        if given:
+            x, y, z = np.sum(given, axis=0).tolist()
+            if (x, y, z) != (0, 0, 0):
+                moves[unit] = x, y, z
+        else:
+            placed = there | made if unit in hardware else there
+            direction = way_out(unit, placed, found, hardware if unit in hardware else ())
+            if direction is not None:
+                along = np.ptp(meshed([p.solid for p in own])[0] @ np.asarray(direction))
+                far = max(30.0, 2 * along, 0.06 * reach) if unit in hardware else along + 0.15 * reach
+                x, y, z = (np.asarray(direction) * far).round(3).tolist()
+                moves[unit] = x, y, z
+        if request.base:  # a module is put together in the order its parts are added
+            there |= {p.path for p in own}
+    return moves
+
+
+def _axes(shown: list[Piece], moves: dict[str, Vec3], hardware: set[str]) -> list[tuple[list[str], Vec3]]:
+    """The arrows to draw: a unit each, but one for the hardware stacked on one axis (a bolt and
+    its washer), as long as the farthest pulled one."""
+    axes: list[tuple[list[str], Vec3, np.ndarray]] = []
+    for unit, by in moves.items():
+        middle = np.asarray(_middle([p for p in shown if under(p.path, unit)])) - np.asarray(by)
+        unit_way = np.asarray(by) / np.linalg.norm(by)
+        for index, (group, other, start) in enumerate(axes):
+            way = np.asarray(other) / np.linalg.norm(other)
+            apart = middle - start
+            if (
+                unit in hardware
+                and group[0] in hardware
+                and unit_way @ way > 0.999
+                and np.linalg.norm(apart - way * (apart @ way)) < 1
+            ):
+                axes[index] = [*group, unit], max(by, other, key=np.linalg.norm), start
+                break
+        else:
+            axes.append(([unit], by, middle))
+    return [(group, by) for group, by, _ in axes]
+
+
+def _middle(group: list[Piece]) -> Vec3:
+    low, high = bounds(group)
+    x, y, z = ((low + high) / 2).tolist()
+    return x, y, z
 
 
 def _placed(
@@ -162,7 +304,7 @@ def _renderer_fingerprint() -> str:
     """A hash of the code that draws, so that a changed renderer draws again."""
     sources = sorted(Path(cadder.illustrate.__file__).parent.glob("*.py"))
     digest = hashlib.sha256()
-    for source in [*sources, Path(cadder.render_vtk.__file__), Path(__file__)]:
+    for source in [*sources, Path(cadder.render_vtk.__file__), Path(__file__), Path(__file__).with_name("model.py")]:
         digest.update(source.read_bytes())
     return digest.hexdigest()
 
@@ -170,7 +312,7 @@ def _renderer_fingerprint() -> str:
 def picture_key(request: PictureRequest, scene: Scene) -> str:
     """A hash of everything the picture depends on."""
     digest = hashlib.sha256(_renderer_fingerprint().encode())
-    arrows = [asdict(arrow) for arrow in scene.arrows]
+    arrows = [asdict(arrow) for arrow in scene.arrows] + [asdict(letter) for letter in scene.letters]
     focus = [piece.path for piece in scene.focus or []]
     asked = asdict(request) | {"arrows": arrows, "focus": focus}
     digest.update(json.dumps(asked, sort_keys=True).encode())
@@ -192,6 +334,7 @@ def draw(scene: Scene, request: PictureRequest, folder: Path, key: str) -> None:
         focus=scene.focus,
         aspect=request.width / request.height,
         arrows=scene.arrows,
+        letters=scene.letters,
         arrow_style=style,
     )
     svg = None
@@ -207,7 +350,7 @@ def draw_pictures(
     """Every request's picture (drawn, or already in ``folder``) and what is wrong with it: a
     request that names what isn't there has no picture."""
     folder.mkdir(parents=True, exist_ok=True)
-    models: dict[str, AssemblyModel] = {}
+    models = Models(project)
     results: dict[PictureRequest, tuple[Drawn | None, list[str]]] = {}
     keys: dict[PictureRequest, str] = {}
     missing: dict[str, tuple[PictureRequest, Scene]] = {}
@@ -243,13 +386,15 @@ def _draw_missing(project: Project, missing: dict[str, tuple[PictureRequest, Sce
             job.result()
 
 
-#: A worker's built assemblies
-_MODELS: dict[str, AssemblyModel] = {}
+#: A worker's built assemblies, by project
+_MODELS: dict[str, Models] = {}
 
 
 def _draw_in_worker(spec: str, request: PictureRequest, folder: Path, key: str) -> None:
     """Draw one picture in its own process: solids don't cross processes, so it builds them."""
-    draw(build_scene(load_project(spec), request, _MODELS), request, folder, key)
+    if spec not in _MODELS:
+        _MODELS[spec] = Models(load_project(spec))
+    draw(build_scene(_MODELS[spec].project, request, _MODELS[spec]), request, folder, key)
 
 
 def _write(path: Path, data: bytes) -> None:

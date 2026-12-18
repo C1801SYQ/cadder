@@ -28,6 +28,8 @@ class DocsConfig:
     paper: str = "A4"
     margin: float = 14  #: mm
     colors: Mapping[str, str] = field(default_factory=dict)  #: some of :data:`COLORS`
+    #: the module ``{param}`` reads names from (default: the project's ``params_file``)
+    params: str = ""
     css: tuple[str, ...] = ()  #: stylesheets added after cadder's, relative to the project's root
 
     def __post_init__(self) -> None:

@@ -16,7 +16,19 @@ from cadder.illustrate.annotate import Arrow, ArrowStyle, Letter, LetterStyle, a
 from cadder.illustrate.draw import Edges, render
 from cadder.illustrate.framing import best_view, fit_scale
 from cadder.illustrate.picture import Picture
-from cadder.illustrate.scene import GHOST, HIGHLIGHT, Piece, bounds, explode, overlaps, paint, pieces, place, select
+from cadder.illustrate.scene import (
+    GHOST,
+    HIGHLIGHT,
+    Piece,
+    bounds,
+    explode,
+    named,
+    overlaps,
+    paint,
+    pieces,
+    place,
+    select,
+)
 
 __all__ = [
     "GHOST",
@@ -33,6 +45,7 @@ __all__ = [
     "bounds",
     "explode",
     "fit_scale",
+    "named",
     "overlaps",
     "paint",
     "pieces",

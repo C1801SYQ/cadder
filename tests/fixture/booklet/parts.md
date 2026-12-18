@@ -1,13 +1,16 @@
 # What you have
 
-A sled with a cover held by two screws, and a tab on each side.
+The slide is {cadder:count}`modules` module on a rail. The sled's two {param}`SLIDE.screw`
+screws are {param}`SLIDE.hole_pitch` mm apart, the first {handle}`sled.holes[0].x` mm from its
+rear end.
 
 ```{cadder:render}
 :view: 60 0 35
-:height: 110
+:height: 80
 ```
 
-| Part | How many |
-| ---- | -------- |
-| Sled | 1 |
-| Screw | 2 |
+```{cadder:parts} slide
+```
+
+```{cadder:hardware} slide
+```

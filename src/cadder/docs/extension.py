@@ -1,8 +1,9 @@
-"""The Sphinx extension: cadder's directives, and the drawing of their pictures.
+"""The Sphinx extension: cadder's directives and roles, the drawing of their pictures, and the
+check that the steps add every part once.
 
-A directive leaves a placeholder that holds a request. When every file has been read, all
-pictures are drawn (:func:`cadder.docs.pictures.draw_pictures`), and writing the page puts each
-one in its place.
+A picture directive leaves a placeholder that holds a request. When every file has been read,
+all pictures are drawn (:func:`cadder.docs.pictures.draw_pictures`), and writing the page puts
+each one in its place.
 """
 
 import shutil
@@ -11,103 +12,40 @@ from html import escape
 from pathlib import Path
 from typing import ClassVar
 
-import yaml
 from docutils import nodes
-from docutils.parsers.rst import directives
 from sphinx.application import Sphinx
 from sphinx.domains import Domain
 from sphinx.environment import BuildEnvironment
 from sphinx.util import logging
-from sphinx.util.docutils import SphinxDirective
 from sphinx.writers.html5 import HTML5Translator
 
 from cadder.docs.config import DocsConfig
-from cadder.docs.pictures import IMAGE, Drawn, PictureRequest, draw_pictures, expand_braces
+from cadder.docs.directives import DIRECTIVES, PictureNode
+from cadder.docs.model import Models, part_paths, units
+from cadder.docs.pictures import IMAGE, Drawn, PictureRequest, draw_pictures
+from cadder.docs.roles import count_role, handle_role, parameter_role, part_role
 from cadder.project import load_project
 
 logger = logging.getLogger(__name__)
 
-#: The default height of a picture's place on the page, mm
-HEIGHT = 100.0
-
-
-class PictureNode(nodes.General, nodes.Element):
-    """Where a picture goes."""
-
-
-def _patterns(argument: str | None) -> tuple[str, ...]:
-    """Comma-separated patterns, braces expanded."""
-    if not argument:
-        return ()
-    listed, depth, start = [], 0, 0
-    for i, char in enumerate(argument + ","):
-        depth += (char == "{") - (char == "}")
-        if char == "," and depth == 0:
-            listed.append(argument[start:i].strip())
-            start = i + 1
-    return tuple(found for pattern in listed if pattern for found in expand_braces(pattern))
-
-
-def _view(argument: str) -> tuple[float, float, float]:
-    rx, ry, rz = (float(value) for value in argument.split())
-    return rx, ry, rz
-
-
-def _explode(argument: str) -> tuple[tuple[str, tuple[float, float, float]], ...]:
-    """``{pattern: [x, y, z], ...}``"""
-    table = yaml.safe_load(argument)
-    if not isinstance(table, dict):
-        raise ValueError("expected {pattern: [x, y, z], ...}")
-    moves = []
-    for pattern, vector in table.items():
-        x, y, z = (float(value) for value in vector)
-        moves += [(found, (x, y, z)) for found in expand_braces(str(pattern))]
-    return tuple(moves)
-
-
-class RenderDirective(SphinxDirective):
-    """``{cadder:render} name``: an assembly or a part from a view."""
-
-    optional_arguments = 1
-    option_spec: ClassVar = {
-        "show": _patterns,
-        "focus": _patterns,
-        "ghost": _patterns,
-        "view": _view,
-        "explode": _explode,
-        "place": directives.unchanged_required,
-        "lift": float,
-        "width": float,
-        "height": float,
-    }
-
-    def run(self) -> list[nodes.Node]:
-        settings: DocsConfig = self.config.cadder_docs
-        options = dict(self.options)
-        width = options.pop("width", settings.text_width)
-        height = options.pop("height", HEIGHT)
-        request = PictureRequest(
-            self.arguments[0] if self.arguments else None,
-            width,
-            height,
-            arrow=settings.color("arrow"),
-            arrow_outline=settings.color("arrow-outline"),
-            **options,
-        )
-        node = PictureNode(request=request)
-        self.set_source_info(node)
-        return [node]
+#: How many parts a warning about the steps names
+NAMED = 8
 
 
 class CadderDomain(Domain):
-    """The ``{cadder:...}`` directives."""
+    """The ``{cadder:...}`` directives and roles."""
 
     name = "cadder"
     label = "cadder"
-    directives: ClassVar = {"render": RenderDirective}
+    directives: ClassVar = DIRECTIVES
+    roles: ClassVar = {"count": count_role()}
 
     def merge_domaindata(self, docnames: Set[str], otherdata: dict[str, object]) -> None:
         """The domain keeps no data: pictures are found in the documents themselves."""
+
+
+def _start(app: Sphinx) -> None:
+    app.config.cadder_models = Models(load_project(app.config.cadder_project))
 
 
 def _draw(app: Sphinx, env: BuildEnvironment) -> list[str]:
@@ -115,12 +53,38 @@ def _draw(app: Sphinx, env: BuildEnvironment) -> list[str]:
     found: list[tuple[str, PictureNode]] = [
         (name, node) for name in sorted(env.found_docs) for node in env.get_doctree(name).findall(PictureNode)
     ]
-    project = load_project(app.config.cadder_project)
-    results = draw_pictures(project, [node["request"] for _, node in found], Path(app.config.cadder_cache))
+    models: Models = app.config.cadder_models
+    results = draw_pictures(models.project, [node["request"] for _, node in found], Path(app.config.cadder_cache))
     for name, node in found:
         for warning in results[node["request"]][1]:
             logger.warning(warning, location=(name, node.line), type="cadder")
     env.cadder_pictures = {request: drawn for request, (drawn, _) in results.items()}  # type: ignore[attr-defined]
+    return []
+
+
+def _check_steps(app: Sphinx, env: BuildEnvironment) -> list[str]:
+    """Every part of an assembly that has steps is added by one of them, and by no more."""
+    models: Models = app.config.cadder_models
+    steps: dict[str | None, list[tuple[str, ...]]] = {}
+    for name in sorted(env.found_docs):
+        for assembly, new, _ in env.metadata[name].get("cadder_steps", []):
+            steps.setdefault(assembly, []).append(new)
+    for assembly, added in steps.items():
+        model = models.assembly(assembly)
+        paths = part_paths(model)
+        times = dict.fromkeys(paths, 0)
+        for new in added:
+            named = units(paths, new)
+            for path in paths:
+                times[path] += any(path == unit or path.startswith(unit + "/") for unit in named)
+        for wrong, what in (
+            ([p for p, count in times.items() if count == 0], "in no step"),
+            ([p for p, count in times.items() if count > 1], "in more than one step"),
+        ):
+            if wrong:
+                more = f" and {len(wrong) - NAMED} more" if len(wrong) > NAMED else ""
+                message = f"{model.assembly.name}: {', '.join(wrong[:NAMED])}{more} {what}"
+                logger.warning(message, type="cadder")
     return []
 
 
@@ -143,11 +107,17 @@ def _visit_picture(translator: HTML5Translator, node: PictureNode) -> None:
 
 
 def setup(app: Sphinx) -> dict[str, object]:
-    """Register the directives (called by ``cadder.docs``'s ``setup``)."""
+    """Register the directives and roles (called by ``cadder.docs``'s ``setup``)."""
     app.add_config_value("cadder_project", "", "env", types=(str,))
     app.add_config_value("cadder_cache", "", "env", types=(str,))
     app.add_config_value("cadder_docs", DocsConfig(), "env", types=(DocsConfig,))
+    app.add_config_value("cadder_models", None, "", types=(Models, type(None)))
     app.add_node(PictureNode, html=(_visit_picture, None))
     app.add_domain(CadderDomain)
+    app.add_role("param", parameter_role())
+    app.add_role("handle", handle_role())
+    app.add_role("part", part_role())
+    app.connect("builder-inited", _start)
     app.connect("env-updated", _draw)
-    return {"parallel_read_safe": True, "parallel_write_safe": True}
+    app.connect("env-updated", _check_steps)
+    return {"parallel_read_safe": False, "parallel_write_safe": False}
