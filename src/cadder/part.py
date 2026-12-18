@@ -32,7 +32,9 @@ from cadder.component import Component, transform_handles
 from cadder.geometry import lever_couple
 from cadder.handles import compose, mirror_matrix
 from cadder.materials import Material, PrintProfile
+from cadder.miters import NO_MITER, Miter, end_miters
 from cadder.naming import CUST, VEND, BomInfo, check_ipn, humanize, slug
+from cadder.outlines import Outline, sheet_outline
 from cadder.regions import Cylinder, Region
 from cadder.types import Axes, Frame, Matrix, Vec3
 
@@ -97,6 +99,20 @@ class CutPiece:
     material: str  #: "" if the part names none
     length_mm: float  #: a cut part's length; a sheet part's longer side
     width_mm: float | None = None  #: a sheet part's shorter side (None: cut to length)
+    #: a sheet part's longer side is its x side in the output frame, which is along the grain
+    #: (:meth:`Part.cut_piece`); False: the grain runs along the shorter side
+    lengthwise: bool = True
+    #: how a cut part's two ends lean from a square cut (:mod:`cadder.miters`); its ``length_mm``
+    #: is long point to long point, the length of bar it takes
+    start_miter: Miter = NO_MITER
+    end_miter: Miter = NO_MITER
+    #: a sheet part's true shape if it is not a rectangle (:mod:`cadder.outlines`); ``length_mm`` and
+    #: ``width_mm`` are then its bounding rectangle
+    outline: Outline | None = None
+    #: a cut part's cross section, its two sides (smaller first; (0, 0): not known), which says how
+    #: wide a strip it is when it is ripped from a board (:class:`~cadder.cutplan.SheetSpec`); not
+    #: part of what makes two cut pieces equal
+    section_mm: tuple[float, float] = field(default=(0.0, 0.0), compare=False)
 
     @property
     def size(self) -> str:
@@ -564,15 +580,33 @@ class Part(Component):
         outline its two longest sides and its thickness the shortest. The sides are the solid's
         own bounding box: exact on the OpenCASCADE backend (a round sheet, or one with holes, is not
         measured on its facets: the B-rep of a boolean result is built for it, and if that fails the
-        mesh is measured), the mesh's on PythonSCAD."""
+        mesh is measured), the mesh's on PythonSCAD.
+
+        A sheet part's x axis in the output frame is the grain direction (the cutting sheet's
+        long side), so ``lengthwise`` says whether its longer side is along the grain; a sheet part that is
+        not a rectangle also gives its ``outline``. A cut part's
+        ends are checked for miters (:func:`cadder.miters.end_miters`): its length is then the
+        longest side of the piece, long point to long point."""
         if not self.kind.cut:
             raise ValueError(f"part {self.name} is {self.kind}, not cut: it is on no cut list")
         from cadder import cad
 
-        small, middle, large = sorted(float(v) for v in cad.exact_size(self.print_solid()))
+        size_x, size_y, size_z = (float(v) for v in cad.exact_size(self.print_solid()))
+        small, middle, large = sorted((size_x, size_y, size_z))
         if self.kind is PartKind.SHEET:
-            return CutPiece(self.stock or f"Sheet {_mm(small)} mm", self._cut_material(), large, middle)
-        return CutPiece(self.stock or f"Section {_mm(middle)} × {_mm(small)}", self._cut_material(), large)
+            lengthwise = size_x >= size_y - 1e-6  # a square sheet part may go either way
+            points, faces = self.print_solid().mesh(triangulate=True)
+            thin = min(range(3), key=lambda index: (size_x, size_y, size_z)[index])
+            outline = sheet_outline(points, faces, thin)
+            name = self.stock or f"Sheet {_mm(small)} mm"
+            return CutPiece(name, self._cut_material(), large, middle, lengthwise=lengthwise, outline=outline)
+        axis = max(range(3), key=lambda index: (size_x, size_y, size_z)[index])
+        points, faces = self.print_solid().mesh(triangulate=True)
+        start, end = end_miters(points, faces, axis)
+        name = self.stock or f"Section {_mm(middle)} × {_mm(small)}"
+        return CutPiece(
+            name, self._cut_material(), large, start_miter=start, end_miter=end, section_mm=(small, middle)
+        )
 
     def _cut_material(self) -> str:
         """The material the cut list names."""

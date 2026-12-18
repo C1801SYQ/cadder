@@ -21,6 +21,7 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder cutlist ASSEMBLY      # an assembly's cut stock and sheet parts → cutlist/
     cadder bom [ASSEMBLY]        # bill of materials of the root assembly, sub-assemblies included
     cadder drilling [NAMES]      # drilling templates of the project's boards → drawings/
+    cadder docs [SOURCE]         # the booklet (Markdown in booklet/) as HTML and PDF → build/docs/
     cadder all                   # check, stl, drilling, the project's extra outputs, render
     cadder photo COMMAND         # measure parts from photos (docs/photo.md; the photo extra)
     cadder init PATH             # start a new project (needs no project)
@@ -68,6 +69,13 @@ class BomFormat(StrEnum):
 
     CSV = "csv"
     TXT = "txt"
+
+
+class DocsFormat(StrEnum):
+    """What ``docs`` can build."""
+
+    HTML = "html"
+    PDF = "pdf"
 
 
 class Refine(StrEnum):
@@ -616,6 +624,123 @@ def _cutlist_command(
     typer.echo(cut_list_text(rows), nl=False)
 
 
+def _docs_command(
+    ctx: typer.Context,
+    source: Annotated[
+        Path | None,
+        typer.Argument(help="The booklet's Markdown folder (default: [tool.cadder.docs] source, booklet/)."),
+    ] = None,
+    formats: Annotated[
+        list[DocsFormat] | None, typer.Option("--format", help="What to build (default: both).")
+    ] = None,
+    out: OutDir = None,
+    strict: Annotated[bool, typer.Option(help="Fail on a warning.")] = False,
+) -> None:
+    """Build the project's booklet from Markdown: HTML and PDF (needs the docs extra)."""
+    from cadder.docs.build import FORMATS, build_docs
+
+    project: Project = ctx.obj
+    project.check_design()
+    wanted = [chosen.value for chosen in formats] if formats else FORMATS
+    source = source.resolve() if source else None
+    for path in build_docs(project, source, out.resolve() if out else None, wanted, strict):
+        typer.echo(f"wrote {shown(project, path)}")
+
+
+def _cutplan_command(
+    ctx: typer.Context,
+    assembly: Annotated[str, typer.Argument(help="The assembly whose cut parts to plan.")],
+    out: OutDir = None,
+    paper: Annotated[str, typer.Option(help="Paper of the PDF: a4, a3 or letter (landscape).")] = "a4",
+    kerf: Annotated[
+        float | None, typer.Option(help="The saw's kerf in mm, for all stock (default: each stock's).")
+    ] = None,
+    seed: Annotated[int, typer.Option(help="Seed of the search: the same seed gives the same plan.")] = 0,
+    effort: Annotated[int, typer.Option(help="Restarts of the search (more: slower, maybe fewer bars).")] = 100,
+    default_bar: Annotated[
+        float | None, typer.Option(help="Length (mm) of bars for stock that Project.stock does not list.")
+    ] = None,
+    default_sheet: Annotated[
+        str | None, typer.Option(help="Size (LENGTHxWIDTH, mm) of sheets for stock that Project.stock does not list.")
+    ] = None,
+    strips: Annotated[
+        bool, typer.Option(help="Cut sheets in strips: rip across the sheet, crosscut each strip, trim to width.")
+    ] = False,
+    inventory_file: Annotated[
+        Path | None, typer.Option("--inventory", help="Leftover stock to cut first (default: Project.inventory).")
+    ] = None,
+    update_inventory: Annotated[
+        bool,
+        typer.Option(
+            help="Write the inventory as it is after this plan (less what it uses, plus the offcuts it keeps)."
+        ),
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the plan as JSON and write nothing.")] = False,
+) -> None:
+    """Plan how to cut an assembly's parts from stock: what to buy and how to cut it.
+
+    Bars cut to length and rectangles cut from sheet (by cuts through the whole sheet, in an order
+    the plan gives). Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json.
+    The stock a project buys is in Project.stock; leftovers from earlier jobs are in its inventory file,
+    which the plan cuts first. With an inventory, <assembly>.inventory.toml is the inventory after the
+    plan (--update-inventory writes it over the inventory file). Exits with 1 if some part could not be planned.
+    """
+    from cadder.cutlist import cut_list
+    from cadder.cutplan import (
+        PAPERS,
+        PlanOptions,
+        parse_sheet_size,
+        plan,
+        plan_dict,
+        plan_pdf,
+        plan_text,
+        write_cut_plan,
+    )
+    from cadder.cutplan.inventory import inventory_toml, load_inventory
+
+    project: Project = ctx.obj
+    assemblies = project.assemblies()
+    if assembly not in assemblies:
+        raise typer.BadParameter(f"no assembly {assembly!r}; there are: {', '.join(sorted(assemblies))}")
+    if paper not in PAPERS:
+        raise typer.BadParameter(f"paper {paper!r}: one of {', '.join(PAPERS)}")
+    try:
+        sheet_size = None if default_sheet is None else parse_sheet_size(default_sheet)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from None
+    options = PlanOptions(
+        kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar, default_sheet_mm=sheet_size, strips=strips
+    )
+    inventory_path = inventory_file or project.inventory_path()
+    if update_inventory and (as_json or inventory_path is None):
+        raise typer.BadParameter(
+            "--update-inventory needs an inventory file (--inventory, or Project.inventory), not --json"
+        )
+    try:
+        leftovers = () if inventory_path is None else load_inventory(inventory_path)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from None
+    found = plan(cut_list(assemblies[assembly].model()), project.stock(), options, assembly, leftovers)
+    keeps_inventory = inventory_path is not None
+    if as_json:
+        typer.echo(json.dumps(plan_dict(found), indent=2, ensure_ascii=False))
+    else:
+        pdf = plan_pdf(found, paper)
+        for path in write_cut_plan(
+            found, out or project.path("cutplan"), assembly, pdf, leftovers if keeps_inventory else None
+        ):
+            typer.echo(f"wrote {shown(project, path)}")
+        typer.echo(plan_text(found), nl=False)
+    if found.problems:
+        if update_inventory:
+            typer.echo("inventory not updated: the plan is incomplete")
+        raise typer.Exit(1)
+    if update_inventory and inventory_path is not None:
+        inventory_path.parent.mkdir(parents=True, exist_ok=True)
+        inventory_path.write_text(inventory_toml(found.inventory_after(leftovers)))
+        typer.echo(f"updated {shown(project, inventory_path)}")
+
+
 def _bom_command(
     ctx: typer.Context,
     assembly: Annotated[str | None, typer.Argument(help="The assembly to list; none: the project's root.")] = None,
@@ -770,7 +895,9 @@ _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("diff", _diff_command),
     ("plates", _plates_command),
     ("cutlist", _cutlist_command),
+    ("cutplan", _cutplan_command),
     ("bom", _bom_command),
+    ("docs", _docs_command),
     ("ipn", _ipn_command),
     ("studio", _studio_command),
     ("freecad", _freecad_command),

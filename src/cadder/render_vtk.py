@@ -137,6 +137,52 @@ def _actor(points: np.ndarray, triangles: np.ndarray, colors: np.ndarray) -> vtk
     return actor
 
 
+def offscreen_window(size: tuple[int, int]) -> tuple[vtk.vtkRenderWindow, vtk.vtkRenderer]:
+    """An off-screen window and its renderer for an image of ``size``: :data:`SUPERSAMPLING` times
+    as large, with an alpha channel, and set up to blend transparent faces (depth peeling)."""
+    import vtk
+
+    renderer = vtk.vtkRenderer()
+    window = vtk.vtkRenderWindow()
+    window.SetOffScreenRendering(1)
+    window.SetMultiSamples(0)
+    window.SetAlphaBitPlanes(1)
+    window.AddRenderer(renderer)
+    window.SetSize(size[0] * SUPERSAMPLING, size[1] * SUPERSAMPLING)
+    renderer.SetUseDepthPeeling(1)
+    renderer.SetMaximumNumberOfPeels(100)
+    renderer.SetOcclusionRatio(0.0)
+    return window, renderer
+
+
+def aim_camera(
+    renderer: vtk.vtkRenderer, rotation: tuple[float, float, float], low: np.ndarray, high: np.ndarray
+) -> tuple[float, float, float]:
+    """Point the renderer's camera from ``rotation`` at the box from ``low`` to ``high``, at the
+    distance that shows all of it. Returns the up vector."""
+    direction, up = camera_direction(rotation)
+    center = (low + high) / 2
+    camera = renderer.GetActiveCamera()
+    camera.SetViewAngle(VIEW_ANGLE)
+    camera.SetFocalPoint(*center)
+    camera.SetPosition(*(center + np.asarray(direction)))
+    camera.SetViewUp(*up)
+    renderer.ResetCamera([bound for axis in zip(low, high, strict=True) for bound in axis])
+    return up
+
+
+def add_mesh(
+    renderer: vtk.vtkRenderer, points: np.ndarray, triangles: np.ndarray, colors: np.ndarray
+) -> list[vtk.vtkActor]:
+    """Draw the triangles in their (lit) colors: an actor for the opaque ones and one for the
+    transparent ones."""
+    opaque = colors[:, 3] >= 1
+    actors = [_actor(points, triangles[chosen], colors[chosen]) for chosen in (opaque, ~opaque) if chosen.any()]
+    for actor in actors:
+        renderer.AddActor(actor)
+    return actors
+
+
 def render_png(
     solids: Sequence[Solid],
     path: Path,
@@ -147,34 +193,13 @@ def render_png(
     import vtk
 
     points, triangles, colors = scene(solids)
-    renderer = vtk.vtkRenderer()
+    window, renderer = offscreen_window(size)
     renderer.SetBackground(*BACKGROUND)
-    window = vtk.vtkRenderWindow()
-    window.SetOffScreenRendering(1)
-    window.SetMultiSamples(0)
-    window.SetAlphaBitPlanes(1)
-    window.AddRenderer(renderer)
-    window.SetSize(size[0] * SUPERSAMPLING, size[1] * SUPERSAMPLING)
-    renderer.SetUseDepthPeeling(1)
-    renderer.SetMaximumNumberOfPeels(100)
-    renderer.SetOcclusionRatio(0.0)
-
-    direction, up = camera_direction(rotation)
-    low, high = points.min(axis=0), points.max(axis=0)
-    center = (low + high) / 2
+    up = aim_camera(renderer, rotation, points.min(axis=0), points.max(axis=0))
     camera = renderer.GetActiveCamera()
-    camera.SetViewAngle(VIEW_ANGLE)
-    camera.SetFocalPoint(*center)
-    camera.SetPosition(*(center + np.asarray(direction)))
-    camera.SetViewUp(*up)
-    bounds = [bound for axis in zip(low, high, strict=True) for bound in axis]
-    renderer.ResetCamera(bounds)  # the distance that shows every vertex
 
     lit = shade(points, triangles, colors, np.asarray(camera.GetPosition()), np.asarray(up))
-    opaque = lit[:, 3] >= 1
-    for chosen in (opaque, ~opaque):
-        if chosen.any():
-            renderer.AddActor(_actor(points, triangles[chosen], lit[chosen]))
+    add_mesh(renderer, points, triangles, lit)
     renderer.ResetCameraClippingRange()
     window.Render()
 

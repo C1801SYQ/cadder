@@ -34,7 +34,7 @@ def run_on_fixture(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
 
 def test_the_plugin_tests_the_fixture_project(pytester: pytest.Pytester) -> None:
     result = run_on_fixture(pytester, "-v")
-    result.assert_outcomes(passed=40, skipped=1)  # the fixture has no assembly checks
+    result.assert_outcomes(passed=41, skipped=1)  # the fixture has no assembly checks
     result.stdout.fnmatch_lines(
         [
             "*cadder::test_part_is_printable?block? PASSED*",
