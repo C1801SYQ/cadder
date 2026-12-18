@@ -2,9 +2,10 @@
 
 An :class:`Arrow` or a :class:`Letter` is given in 3D. It is projected into the image
 (:func:`flatten_arrows`, :func:`flatten_letters`) and drawn flat on top, in a color no part has,
-so that no part can hide it: as SVG (:func:`svg`, which a page's stylesheet can restyle by the
-classes ``arrow``, ``letter``) or into the pixels (:func:`draw`, which needs Pillow). Sizes are
-shares of the image's height as rendered, so they stay when the picture is cropped.
+so that no part can hide it: as SVG
+(:func:`svg`) or into the pixels (:func:`draw`, which needs Pillow). A browser's stylesheet can
+restyle the SVG by the classes ``arrow`` and ``letter``; WeasyPrint takes its attributes only.
+Sizes are shares of the image's height as rendered, so they stay when the picture is cropped.
 """
 
 import io

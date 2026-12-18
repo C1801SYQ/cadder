@@ -32,7 +32,9 @@ diff = ["manifold3d>=3.0"]
 pythonscad = ["pythonscad>=1.1"]  # the deprecated mesh backend (CADDER_BACKEND=pythonscad)
 # cadder.fem: the mesher, the picture renderer and the installer of CalculiX (``cadder fem-setup``)
 fem = ["gmsh>=4.15", "manifold3d>=3.0", "py-rattler>=0.29", "pytetwild>=0.4.2", "vtk>=9.7"]
-docs = ["pillow>=11"]  # cadder.illustrate: arrows and letters drawn into a PNG
+# cadder.docs (``cadder docs``: booklets as HTML and PDF; WeasyPrint needs Pango) and the arrows
+# and letters cadder.illustrate draws into PNGs
+docs = ["docutils>=0.21", "myst-parser>=5", "pillow>=11", "pyyaml>=6", "sphinx>=9", "weasyprint>=70"]
 photo = ["opencv-python-headless>=4.10", "pillow>=11", "pillow-heif>=0.20"]  # cadder.photo
 # cadder studio (``cadder studio``): the web app's server, and the watcher of the sources
 studio = [
@@ -46,6 +48,8 @@ dev = [
     "deptry>=0.23",
     "httpx2>=2.17",  # FastAPI's test client (studio's tests)
     "mypy>=1.10",
+    "types-docutils>=0.21",
+    "types-pyyaml>=6",
     "pytest>=8",
     "ruff>=0.6",
 ]
@@ -121,7 +125,9 @@ extend_exclude = ["freecad-addon", "src/cadder/freecad/cadder_fcstd_build\\.py"]
 [tool.deptry.per_rule_ignores]
 # gmsh: run as a subprocess (``python -c "import gmsh"``, cadder.tools.gmsh_command); pytetwild: its
 # compiled extension is loaded by path (cadder.fem.tetwild), as its package imports PyVista
+# myst-parser: a Sphinx extension, named to Sphinx and never imported (cadder.docs.build)
+# weasyprint: run as a subprocess (``python -m weasyprint``, cadder.docs.build)
 # build123d: imported lazily through importlib (cadder.cad._b3d); deptry skips its TYPE_CHECKING imports
-DEP002 = ["build123d", "gmsh", "pytetwild"]
+DEP002 = ["build123d", "gmsh", "pytetwild", "weasyprint", "myst-parser"]
 # cadder.testing is a pytest plugin: pytest imports it, so pytest is there whenever it runs
 DEP004 = ["pytest"]

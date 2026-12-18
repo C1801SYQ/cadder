@@ -10,7 +10,7 @@ from cadder.assembly import Assembly, AssemblyBuilder, Parameter, Slider
 from cadder.cad import cube, cylinder
 from cadder.handles import Handle, face_handle
 from cadder.hardware import SocketHeadScrew
-from cadder.part import Part, PrintedPart, PurchasedPart
+from cadder.part import Part, PartKind, PrintedPart, PurchasedPart
 from demo.materials import LIBRARY, PROFILE
 
 HOLE_X = (5, 15)  #: the sled's and the cover's screw holes, along x
@@ -82,9 +82,11 @@ TAB_RIGHT = TAB.mirrored((0, 1, 0), name="tab_right", description="Side tab, rig
 
 
 #: A block held against the sled's side while working on it: in no assembly, only shown in pictures
+#: (bought, so it is in no STL export or print plate)
 GAUGE = Part(
     name="gauge",
     description="A gauge for the sled's side",
+    kind=PartKind.PURCHASED,
     builder=lambda: cube([6, 4, 2]),
     handles={"face": Handle(face_handle([3, 2, 0], (0, 0, -1)), "face")},
 )
@@ -122,4 +124,4 @@ SLIDE_ASSEMBLY = Assembly(
     define=_define_slide,
 )
 
-PARTS = {part.name: part for part in (RAIL, SLED, COVER, TAB, TAB_RIGHT)}
+PARTS = {part.name: part for part in (RAIL, SLED, COVER, TAB, TAB_RIGHT, GAUGE)}
