@@ -290,7 +290,8 @@ class PartsDirective(_GridDirective):
         for cell, (path, _, _) in zip(grid[0].children, cells, strict=True):
             assert isinstance(cell, nodes.Element)
             low, high = bounds(select(placed, path))
-            size = " × ".join(number(float(side), 0) for side in high - low)
+            width, depth, tall = (float(side) for side in high - low)
+            size = " × ".join(number(side, 0) for side in (max(width, depth), min(width, depth), tall))
             cell += nodes.paragraph(text=size, classes=["cadder-size"])
         return grid
 
