@@ -82,6 +82,7 @@ DEFAULT_OUTPUTS: Mapping[str, str] = {
     "step": "step",
     "drilling": "drawings",
     "build": "build",
+    "docs": "build/docs",
 }
 
 

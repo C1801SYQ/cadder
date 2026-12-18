@@ -21,6 +21,7 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder cutlist ASSEMBLY      # an assembly's cut stock and sheet parts → cutlist/
     cadder bom [ASSEMBLY]        # bill of materials of the root assembly, sub-assemblies included
     cadder drilling [NAMES]      # drilling templates of the project's boards → drawings/
+    cadder docs [SOURCE]         # the booklet (Markdown in booklet/) as HTML and PDF → build/docs/
     cadder all                   # check, stl, drilling, the project's extra outputs, render
     cadder photo COMMAND         # measure parts from photos (docs/photo.md; the photo extra)
     cadder init PATH             # start a new project (needs no project)
@@ -68,6 +69,13 @@ class BomFormat(StrEnum):
 
     CSV = "csv"
     TXT = "txt"
+
+
+class DocsFormat(StrEnum):
+    """What ``docs`` can build."""
+
+    HTML = "html"
+    PDF = "pdf"
 
 
 class Refine(StrEnum):
@@ -616,6 +624,29 @@ def _cutlist_command(
     typer.echo(cut_list_text(rows), nl=False)
 
 
+def _docs_command(
+    ctx: typer.Context,
+    source: Annotated[
+        Path | None,
+        typer.Argument(help="The booklet's Markdown folder (default: [tool.cadder.docs] source, booklet/)."),
+    ] = None,
+    formats: Annotated[
+        list[DocsFormat] | None, typer.Option("--format", help="What to build (default: both).")
+    ] = None,
+    out: OutDir = None,
+    strict: Annotated[bool, typer.Option(help="Fail on a warning.")] = False,
+) -> None:
+    """Build the project's booklet from Markdown: HTML and PDF (needs the docs extra)."""
+    from cadder.docs.build import FORMATS, build_docs
+
+    project: Project = ctx.obj
+    project.check_design()
+    wanted = [chosen.value for chosen in formats] if formats else FORMATS
+    source = source.resolve() if source else None
+    for path in build_docs(project, source, out.resolve() if out else None, wanted, strict):
+        typer.echo(f"wrote {shown(project, path)}")
+
+
 def _cutplan_command(
     ctx: typer.Context,
     assembly: Annotated[str, typer.Argument(help="The assembly whose cut parts to plan.")],
@@ -866,6 +897,7 @@ _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("cutlist", _cutlist_command),
     ("cutplan", _cutplan_command),
     ("bom", _bom_command),
+    ("docs", _docs_command),
     ("ipn", _ipn_command),
     ("studio", _studio_command),
     ("freecad", _freecad_command),

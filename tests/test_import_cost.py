@@ -32,7 +32,7 @@ def _loaded(code: str, tmp_path: Path) -> list[str]:
 
 def test_the_command_line_and_the_facade_import_without_the_geometry_libraries(tmp_path: Path) -> None:
     assert _loaded("import cadder.cli", tmp_path) == []
-    assert _loaded("import cadder.cad, cadder.step, cadder.render, cadder.part", tmp_path) == []
+    assert _loaded("import cadder.cad, cadder.step, cadder.render, cadder.part, cadder.illustrate", tmp_path) == []
 
 
 def test_build123d_loads_with_the_first_solid(tmp_path: Path) -> None:

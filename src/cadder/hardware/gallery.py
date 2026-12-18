@@ -11,7 +11,8 @@ from cadder.handles import handle
 from cadder.hardware.bearings import B608, B623, B625, LM6UU, LM8UU
 from cadder.hardware.belts import IDLER_SPEC, Gt2Belt, Gt2Idler, Gt2Pulley
 from cadder.hardware.electrical import C14Inlet, Xt60Female
-from cadder.hardware.fasteners import HexNut, SocketHeadScrew, Washer
+from cadder.hardware.fasteners import HexBolt, HexNut, LargeWasher, SocketHeadScrew, Washer, WoodTNut
+from cadder.hardware.fixings import CornerBracket, FurnitureFoot
 from cadder.hardware.hinges import Hinge
 from cadder.hardware.linear_motion import Scs10uu, Shaft, Sk10
 from cadder.hardware.mechanisms import ConstantForceSpring, LevelingFoot, RotaryDamper
@@ -40,6 +41,10 @@ def _define_gallery(asm: AssemblyBuilder, extra: Sequence[Part]) -> None:
     ]
     for i, (part, z) in enumerate(first_row):
         asm.place(part, at=handle([i * GRID, 0, z]))
+    for i, part in enumerate(
+        (HexBolt(8, 30), HexNut(8), LargeWasher(8), WoodTNut(), CornerBracket(), FurnitureFoot(30, 15))
+    ):
+        asm.place(part, at=handle([i * 45, -100, 30]))
     profiles = [
         (VSlot(80, (1, 2)), 0),  # 4020 upright
         (VSlot(80, (1, 1)), 100),  # 2020
