@@ -11,9 +11,11 @@ from sphinx.util.docutils import SphinxDirective
 
 from cadder.bom import bom
 from cadder.docs.config import DocsConfig
-from cadder.docs.model import Models, is_hardware, letters, matching, module_kinds, signature, under, units
+from cadder.docs.model import Models, is_hardware, letters, matching, module_kinds, part_paths, signature, under, units
 from cadder.docs.pictures import PictureRequest, expand_braces
 from cadder.docs.tables import bom_table, cut_table, module_table
+from cadder.docs.values import number
+from cadder.illustrate import bounds, pieces, select
 
 #: The default heights of pictures' places on the page, mm
 HEIGHT = 100.0
@@ -75,6 +77,7 @@ PICTURE_OPTIONS: dict[str, Callable[[str], Any]] = {
     "lift": float,
     "width": float,
     "height": float,
+    "pad": float,
 }
 
 
@@ -119,10 +122,12 @@ class RenderDirective(CadderDirective):
     """``{cadder:render} name``: an assembly or a part from a view."""
 
     optional_arguments = 1
-    option_spec: ClassVar = PICTURE_OPTIONS | {"show": patterns, "ghost": patterns}
+    option_spec: ClassVar = PICTURE_OPTIONS | {"show": patterns, "ghost": patterns, "print": directives.flag}
 
     def build(self) -> list[nodes.Node]:
-        asked = {name: self.options[name] for name in ("show", "ghost") if name in self.options}
+        asked: dict[str, Any] = {name: self.options[name] for name in ("show", "ghost") if name in self.options}
+        if "print" in self.options:
+            asked["printed"] = True
         return [self.picture(self.arguments[0] if self.arguments else None, HEIGHT, **asked)]
 
 
@@ -133,7 +138,11 @@ class StepDirective(CadderDirective):
     required_arguments = 1
     final_argument_whitespace = True
     has_content = True
-    option_spec: ClassVar = PICTURE_OPTIONS | {"assembly": directives.unchanged_required, "view": view}
+    option_spec: ClassVar = PICTURE_OPTIONS | {
+        "assembly": directives.unchanged_required,
+        "title": directives.unchanged_required,
+        "only": patterns,
+    }
 
     def build(self) -> list[nodes.Node]:
         models = session(self.env)
@@ -149,6 +158,10 @@ class StepDirective(CadderDirective):
 
         page = nodes.container(classes=["cadder-step"])
         page += nodes.paragraph(classes=["cadder-step-number"])
+        title = nodes.paragraph(classes=["cadder-step-title"])
+        if "title" in self.options:
+            parsed, _ = self.state.inline_text(self.options["title"], self.lineno)
+            title.extend(parsed)
         parts = {placed.path: placed.part for placed in added}
         counted: dict[str, int] = {}
         for unit in units(parts, new):
@@ -162,8 +175,11 @@ class StepDirective(CadderDirective):
                 nodes.list_item("", nodes.paragraph(text=f"{count}× {what}")) for what, count in counted.items()
             )
             page += box
+        if title.children:
+            page += title
         step = {"new": new, "before": before, "view": self.options.get("view", (58, 0, 28))}
-        page += self.picture(name, STEP_HEIGHT, **step)
+        only = {"only": self.options["only"]} if "only" in self.options else {}
+        page += self.picture(name, STEP_HEIGHT, **step | only)
         outer = self.env.temp_data.get("cadder_step")
         self.env.temp_data["cadder_step"] = name, step
         page += self.body("cadder-step-text")
@@ -198,6 +214,7 @@ class ModuleDirective(CadderDirective):
     option_spec: ClassVar = PICTURE_OPTIONS | {
         "assembly": directives.unchanged_required,
         "title": directives.unchanged_required,
+        "also": patterns,
     }
 
     def build(self) -> list[nodes.Node]:
@@ -207,10 +224,14 @@ class ModuleDirective(CadderDirective):
         instance = model.instance(base)
         lettered = letters(model, base)
         page = nodes.container(classes=["cadder-module"])
-        made_of = signature(model, base)
-        same = next((kind for kind in module_kinds(model) if signature(model, kind.path) == made_of), None)
-        title = self.options.get("title") or (same.name if same else instance.name.replace("_", " ").capitalize())
-        how_many = f"{same.count}× " if same else ""
+        kinds = module_kinds(model)
+        covered = [base, *units(part_paths(model), self.options.get("also", ()))]
+        matching(model, self.options.get("also", ()))
+        signatures = {signature(model, path) for path in covered}
+        same = [kind for kind in kinds if signature(model, kind.path) in signatures]
+        own = instance.name.replace("_", " ").capitalize()
+        title = self.options.get("title") or (same[0].name if same else own)
+        how_many = f"{sum(kind.count for kind in same)}× " if same else ""
         page += nodes.rubric(text=f"{how_many}{title}", classes=["cadder-module-title"])
         page += self.picture(
             name,
@@ -261,23 +282,43 @@ class PartsDirective(_GridDirective):
     def build(self) -> list[nodes.Node]:
         name = self.arguments[0] if self.arguments else None
         model = session(self.env).assembly(name)
-        return self.grid(name, [(kind.path, kind.name, kind.count) for kind in module_kinds(model)])
+        cells = []
+        for kind in module_kinds(model):
+            cells.append((kind.path, kind.name, kind.count))
+        grid = self.grid(name, cells)
+        placed = pieces(model)
+        for cell, (path, _, _) in zip(grid[0].children, cells, strict=True):
+            assert isinstance(cell, nodes.Element)
+            low, high = bounds(select(placed, path))
+            size = " × ".join(number(float(side), 0) for side in high - low)
+            cell += nodes.paragraph(text=size, classes=["cadder-size"])
+        return grid
 
 
 class HardwareDirective(_GridDirective):
-    """``{cadder:hardware} [assembly]``: its bought parts, each pictured, with how many."""
+    """``{cadder:hardware} [assembly]``: its bought parts, each pictured, with how many.
+    ``:loose:`` lists only what goes in as the assembly is put together, not what its
+    modules already hold."""
 
     columns = HARDWARE_COLUMNS
+    option_spec: ClassVar = {"height": float, "loose": directives.flag}
 
     def build(self) -> list[nodes.Node]:
         models = session(self.env)
         name = self.arguments[0] if self.arguments else None
         model = models.assembly(name)
+        loose = {instance.name for instance in model.instances if instance.model is None}
         cells = []
         for line in bom(model, ledger=models.project.ledger()).lines:
-            if is_hardware([line.part]):
-                path = next(placed.path for placed in model.walk() if placed.part == line.part)
-                cells.append((path, line.info.name, line.count))
+            if not is_hardware([line.part]):
+                continue
+            paths = [placed.path for placed in model.walk() if placed.part == line.part]
+            count = line.count
+            if "loose" in self.options:
+                paths = [path for path in paths if path in loose]
+                count = len(paths)
+            if paths:
+                cells.append((paths[0], line.info.name, count))
         return self.grid(name, cells)
 
 

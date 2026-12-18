@@ -12,7 +12,7 @@ from demo.project import PROJECT
 from cadder.docs.config import DocsConfig
 from cadder.docs.model import Contact, Models, contacts, letters, module_kinds, units, way_out
 from cadder.docs.pictures import PictureRequest, build_scene
-from cadder.docs.values import count, handle_position, number, parameter, printed
+from cadder.docs.values import count, handle_position, number, parameter, printed, size, volume
 
 
 @pytest.fixture(scope="module")
@@ -131,3 +131,15 @@ def test_counts_are_of_the_root_assembly(models: Models) -> None:
     assert count(models, "sled/screw_*") == "2"
     with pytest.raises(KeyError, match="nothing is named"):
         count(models, "lid")
+
+
+def test_a_parts_size_and_volume_are_measured(models: Models) -> None:
+    assert size(models, "cover") == "20 × 10 × 2"
+    assert size(models, "rail") == "100 × 10 × 5"  # a bought part: as modeled
+    assert volume(models, "sled") == "2"
+
+
+def test_a_part_can_be_shown_as_printed_and_an_assembly_cannot(models: Models) -> None:
+    assert build_scene(PROJECT, PictureRequest("cover", 80, 60, printed=True), models).shown
+    with pytest.raises(ValueError, match="only a part"):
+        build_scene(PROJECT, request(printed=True), models)

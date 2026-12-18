@@ -8,6 +8,7 @@ from cadder.docs.config import DocsConfig
 from cadder.docs.model import Models, matching, module_kinds, part_paths, under, units
 from cadder.part import Part
 from cadder.project import Project
+from cadder.testing import volume as measured_volume
 
 _STEP = re.compile(r"\.?([A-Za-z]\w*)|\[(\d+)\]")
 
@@ -74,18 +75,41 @@ def handle_position(models: Models, text: str) -> str:
     if not found:
         raise ValueError(f"{text!r} is not 'part.handle.x'")
     name, handle, axis = found.groups()
-    part = models.project.parts().get(name)
-    if part is None:
-        component = models.assembly().instance(name).component
-        if not isinstance(component, Part):
-            raise ValueError(f"{name!r} is an assembly, not a part")
-        part = component
+    part = _part(models, name)
     handles = part.all_handles()
     if handle not in handles:
         raise KeyError(f"{part.name} has no handle {handle!r} (handles: {', '.join(handles) or 'none'})")
     index = "xyz".index(axis)
     points = part.solid().mesh(triangulate=True)[0]
     return number(handles[handle].origin[index] - min(point[index] for point in points))
+
+
+def _part(models: Models, name: str) -> Part:
+    """A registered part, or the part at an instance's path in the root assembly."""
+    part = models.project.parts().get(name)
+    if part is None:
+        component = models.assembly().instance(name).component
+        if not isinstance(component, Part):
+            raise ValueError(f"{name!r} is an assembly, not a part")
+        part = component
+    return part
+
+
+def size(models: Models, name: str) -> str:
+    """A part's size: a cut or sheet part's as on the cut list, another's as printed (x × y × z)."""
+    part = _part(models, name.strip())
+    if part.kind.cut:
+        piece = part.cut_piece()
+        sides = [piece.length_mm] if piece.width_mm is None else [piece.length_mm, piece.width_mm]
+    else:
+        points = part.print_solid().mesh(triangulate=True)[0]
+        sides = [max(point[axis] for point in points) - min(point[axis] for point in points) for axis in range(3)]
+    return " × ".join(number(side) for side in sides)
+
+
+def volume(models: Models, name: str) -> str:
+    """A part's volume in cm³."""
+    return number(measured_volume(_part(models, name.strip()).solid()) / 1000, 0)
 
 
 def count(models: Models, text: str) -> str:

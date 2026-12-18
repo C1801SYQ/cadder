@@ -154,3 +154,16 @@ def test_the_command_builds_the_projects_booklet(booklet: Path, tmp_path: Path) 
     result = CliRunner().invoke(make_app(PROJECT), ["docs", str(BOOKLET), "--format", "html", "--out", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert "index.html" in result.output and not (tmp_path / "demo.pdf").exists()
+
+
+def test_pages_say_what_they_cover_and_only_loose_hardware_can_be_listed(tmp_path: Path) -> None:
+    pages = source(
+        tmp_path / "pages",
+        "# Page\n\n````{cadder:step} rail\n:title: Lay the {cadder:size}`rail` rail\n````\n\n"
+        "````{cadder:step} sled\n:only: rail, sled\n````\n\n```{cadder:module} sled\n:also: sled\n```\n\n"
+        "```{cadder:parts}\n```\n\n```{cadder:hardware}\n:loose:\n```\n",
+    )
+    build_docs(PROJECT, pages, tmp_path / "out", ["html"], strict=True)
+    text = " ".join(re.sub(r"<[^>]+>", "", (tmp_path / "out" / "index.html").read_text()).split())
+    assert "Lay the 100 × 10 × 5 rail" in text and "1× Sled" in text
+    assert "1× Rail" in text and "2× ISO 4762" not in text.split("1× Sled")[-1]  # the screws are in the sled

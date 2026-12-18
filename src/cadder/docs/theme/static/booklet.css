@@ -45,6 +45,7 @@ h1 + .cadder-step, h1 + .cadder-module { break-before: auto; }
 .cadder-step { counter-increment: step; }
 .cadder-step-number { font-size: 56pt; font-weight: 800; line-height: 1; margin: 0; }
 .cadder-step-number::before { content: counter(step); }
+.cadder-step-title { font-size: 14pt; font-weight: 700; margin: 2mm 0 0; clear: both; }
 .cadder-hardware-box { float: right; margin: -16mm 0 0 4mm; list-style: none; padding: 2mm 4mm; border: 2px solid var(--text); border-radius: 3mm; font-weight: 700; text-align: right; }
 .cadder-hardware-box li, .cadder-hardware-box p { margin: 0; }
 .cadder-module-title { font-size: 15pt; font-weight: 700; margin: 0 0 2mm; break-after: avoid; }

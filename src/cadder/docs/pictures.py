@@ -80,6 +80,8 @@ class PictureRequest:
     #: a module's instance path: only it is drawn, exploded; the patterns are relative to it
     base: str = ""
     letters: tuple[tuple[str, str], ...] = ()  #: piece path and its letter
+    pad: float = 0.0  #: what the camera frames round the focus, mm
+    printed: bool = False  #: a part as it is printed or cut, not where its model has it
 
 
 @dataclass(frozen=True)
@@ -120,12 +122,14 @@ def build_scene(project: Project, request: PictureRequest, models: Models) -> Sc
     if name is None:
         raise ValueError("name an assembly or a part: the project has no root_assembly")
     model = None
+    if request.printed and name not in project.parts():
+        raise ValueError(f"only a part has a print pose, and {name!r} is none")
     if name in project.assemblies():
         model = models.assembly(name)
         shown = pieces(model)
     elif name in project.parts():
         part = project.parts()[name]
-        shown = [Piece(name, part.solid(), part)]
+        shown = [Piece(name, part.print_solid() if request.printed else part.solid(), part)]
     else:
         raise KeyError(f"no assembly or part is named {name!r}")
     if request.new or request.base:
@@ -332,6 +336,7 @@ def draw(scene: Scene, request: PictureRequest, folder: Path, key: str) -> None:
         request.view,
         size=size,
         focus=scene.focus,
+        pad=request.pad if scene.focus else 0.0,
         aspect=request.width / request.height,
         arrows=scene.arrows,
         letters=scene.letters,

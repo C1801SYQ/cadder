@@ -23,18 +23,18 @@ its `:width:`).
 
 | Directive | Makes |
 |---|---|
-| `{cadder:step} patterns` | A numbered page adding those instances of the root assembly to what the file's earlier steps added (drawn grey), pulled out the way they go in, with a box of the hardware they take. Its text follows the picture |
+| `{cadder:step} patterns` | A numbered page adding those instances of the root assembly to what the file's earlier steps added (drawn grey), pulled out the way they go in, with a box of the hardware they take. Its text follows the picture. `:title:` heads it, `:only:` draws just some of its pieces |
 | `{cadder:detail}` | Inside a step, a close-up of it (`:only:`, `:focus:`, `:view:`) |
-| `{cadder:module} instance` | A sub-assembly: an exploded drawing with a letter for each kind of part, the parts by letter (with cut sizes), and the text. `:title:` |
-| `{cadder:parts}`, `{cadder:hardware}` | Pictures of the modules, and of the bought parts, with how many |
+| `{cadder:module} instance` | A sub-assembly: an exploded drawing with a letter for each kind of part, the parts by letter (with cut sizes), and the text. `:title:`; `:also:` names instances the page covers too (a variant), to count them |
+| `{cadder:parts}`, `{cadder:hardware}` | Pictures of the modules (with their overall size), and of the bought parts, with how many; `hardware :loose:` only what goes in as the assembly is put together |
 | `{cadder:cutlist}`, `{cadder:bom}` | Tables (`[assembly]`; `bom` also takes `:path:`) |
-| `{cadder:render} [name]` | An assembly or a part (`:show:`, `:ghost:`, `:explode:`) |
+| `{cadder:render} [name]` | An assembly or a part (`:show:`, `:ghost:`, `:explode:`); `:print:` shows a part as printed |
 
 **Patterns** are instance paths or their first names, with globs and braces: `rail`, `box/screw_*`,
 `slat_panel/slat_{3,4}`. A step names units at that depth: `box` moves as one.
 
 **Pictures** take `:view:` (OpenSCAD's `rx ry rz`; cadder turns it a little to show more),
-`:focus:`, `:explode:` (`{pattern: [x, y, z]}`, mm), `:place:` and `:lift:`, `:width:` and `:height:` (mm).
+`:focus:` (with `:pad:` mm round it), `:explode:` (`{pattern: [x, y, z]}`, mm), `:place:` and `:lift:`, `:width:` and `:height:` (mm).
 
 **Which way things go in** is derived from the handle connections: a part is pulled out along the face
 it sits on, and hardware stacked on hardware (a bolt on its washer) goes its way. Where nothing
@@ -52,6 +52,7 @@ what is shown.
 | `` {param}`BOLTS.length` `` | A value from the parameters' module (`[tool.cadder.docs] params`, or the project's `params_file`); `:.2f` sets the format |
 | `` {handle}`side.holes[0].x` `` | A handle's distance from the part's lowest face along an axis: a hole from an edge |
 | `` {cadder:count}`modules` ``, `` {cadder:count}`*_bolt` `` | How many the root assembly has |
+| `` {cadder:size}`jig` ``, `` {cadder:volume}`jig` `` | A part's size (as cut, else as printed) and volume in cm³ |
 | `` {part}`bottom` ``, `` {part}`A` `` | In a module's text, the letter of the part named (or that letter) |
 
 ## Checks

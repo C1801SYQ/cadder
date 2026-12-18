@@ -8,7 +8,7 @@ from sphinx.util.docutils import SphinxRole
 from cadder.docs.directives import session
 from cadder.docs.model import matching
 from cadder.docs.tables import letter_badge
-from cadder.docs.values import count, handle_position, parameter
+from cadder.docs.values import count, handle_position, parameter, size, volume
 
 
 class _ValueRole(SphinxRole):
@@ -35,6 +35,14 @@ def _handle(role: SphinxRole) -> nodes.Node:
 
 def _count(role: SphinxRole) -> nodes.Node:
     return nodes.Text(count(session(role.env), role.text))
+
+
+def _size(role: SphinxRole) -> nodes.Node:
+    return nodes.Text(size(session(role.env), role.text))
+
+
+def _volume(role: SphinxRole) -> nodes.Node:
+    return nodes.Text(volume(session(role.env), role.text))
 
 
 def _part(role: SphinxRole) -> nodes.Node:
@@ -67,3 +75,11 @@ def count_role() -> SphinxRole:
 
 def part_role() -> SphinxRole:
     return _ValueRole(_part)
+
+
+def size_role() -> SphinxRole:
+    return _ValueRole(_size)
+
+
+def volume_role() -> SphinxRole:
+    return _ValueRole(_volume)

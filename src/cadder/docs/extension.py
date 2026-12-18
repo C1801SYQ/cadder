@@ -23,7 +23,7 @@ from cadder.docs.config import DocsConfig
 from cadder.docs.directives import DIRECTIVES, PictureNode
 from cadder.docs.model import Models, part_paths, units
 from cadder.docs.pictures import IMAGE, Drawn, PictureRequest, draw_pictures
-from cadder.docs.roles import count_role, handle_role, parameter_role, part_role
+from cadder.docs.roles import count_role, handle_role, parameter_role, part_role, size_role, volume_role
 from cadder.project import load_project
 
 logger = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ class CadderDomain(Domain):
     name = "cadder"
     label = "cadder"
     directives: ClassVar = DIRECTIVES
-    roles: ClassVar = {"count": count_role()}
+    roles: ClassVar = {"count": count_role(), "size": size_role(), "volume": volume_role()}
 
     def merge_domaindata(self, docnames: Set[str], otherdata: dict[str, object]) -> None:
         """The domain keeps no data: pictures are found in the documents themselves."""
