@@ -183,6 +183,9 @@ dependencies = [
 diff = [
     { name = "manifold3d" },
 ]
+docs = [
+    { name = "pillow" },
+]
 fem = [
     { name = "gmsh" },
     { name = "manifold3d" },
@@ -225,6 +228,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "ocpsvg", specifier = ">=0.7" },
     { name = "opencv-python-headless", marker = "extra == 'photo'", specifier = ">=4.10" },
+    { name = "pillow", marker = "extra == 'docs'", specifier = ">=11" },
     { name = "pillow", marker = "extra == 'photo'", specifier = ">=11" },
     { name = "pillow-heif", marker = "extra == 'photo'", specifier = ">=0.20" },
     { name = "planegcs", specifier = ">=0.9.6" },
@@ -240,7 +244,7 @@ requires-dist = [
     { name = "vtk", marker = "extra == 'fem'", specifier = ">=9.7" },
     { name = "watchfiles", marker = "extra == 'studio'", specifier = ">=1.3.0" },
 ]
-provides-extras = ["diff", "pythonscad", "fem", "photo", "studio"]
+provides-extras = ["diff", "pythonscad", "fem", "docs", "photo", "studio"]
 
 [package.metadata.requires-dev]
 dev = [

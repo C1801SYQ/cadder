@@ -32,6 +32,7 @@ diff = ["manifold3d>=3.0"]
 pythonscad = ["pythonscad>=1.1"]  # the deprecated mesh backend (CADDER_BACKEND=pythonscad)
 # cadder.fem: the mesher, the picture renderer and the installer of CalculiX (``cadder fem-setup``)
 fem = ["gmsh>=4.15", "manifold3d>=3.0", "py-rattler>=0.29", "pytetwild>=0.4.2", "vtk>=9.7"]
+docs = ["pillow>=11"]  # cadder.illustrate: arrows and letters drawn into a PNG
 photo = ["opencv-python-headless>=4.10", "pillow>=11", "pillow-heif>=0.20"]  # cadder.photo
 # cadder studio (``cadder studio``): the web app's server, and the watcher of the sources
 studio = [
