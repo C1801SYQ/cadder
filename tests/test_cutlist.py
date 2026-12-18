@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from cadder import cad
 from cadder.assembly import Assembly, AssemblyBuilder, AssemblyModel
 from cadder.bom import COLUMNS, bom, bom_csv, bom_text
-from cadder.cad import BACKEND, BooleanError, cube, cylinder, translate
+from cadder.cad import BooleanError, cube, cylinder, translate
 from cadder.cli import make_app
 from cadder.cutlist import CutRow, cut_list, cut_list_csv, cut_list_text
 from cadder.hardware import AngleBar
@@ -186,7 +186,6 @@ def _boolean_sheets() -> list[tuple[Part, tuple[float, float]]]:
     ]
 
 
-@pytest.mark.skipif(BACKEND != "occt", reason="exact outlines need the OpenCASCADE backend")
 def test_a_sheet_that_is_a_boolean_result_is_measured_exactly_too():
     for part, (length, width) in _boolean_sheets():
         piece = part.cut_piece()
@@ -194,15 +193,14 @@ def test_a_sheet_that_is_a_boolean_result_is_measured_exactly_too():
 
 
 def test_a_sheet_whose_exact_shape_cannot_be_built_is_measured_on_its_mesh(monkeypatch):
-    if BACKEND == "occt":
-        real = cad.Solid.exact
+    real = cad.Solid.exact
 
-        def refuse(self):
-            if self._make is not None:  # a boolean result: OpenCASCADE cannot do it
-                raise BooleanError("no")
-            return real(self)
+    def refuse(self):
+        if self._make is not None:  # a boolean result: OpenCASCADE cannot do it
+            raise BooleanError("no")
+        return real(self)
 
-        monkeypatch.setattr(cad.Solid, "exact", refuse)
+    monkeypatch.setattr(cad.Solid, "exact", refuse)
     for part, (length, width) in _boolean_sheets():
         piece = part.cut_piece()  # no error
         assert piece.length_mm == pytest.approx(length, abs=0.05) and piece.width_mm == pytest.approx(width, abs=0.05)

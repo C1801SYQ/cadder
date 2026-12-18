@@ -1,6 +1,5 @@
-"""The geometry API (``cadder.cad``): one backend module imports the geometry library."""
+"""The geometry API (``cadder.cad``): only the backend modules import the geometry library."""
 
-import os
 import re
 from pathlib import Path
 
@@ -9,22 +8,22 @@ import pytest
 import cadder
 from cadder import cad
 
-#: modules that may import ``pythonscad``: the backend, and the diff's subprocess for old revisions
-ALLOWED = {"cad/_pythonscad.py", "diff/snapshot.py"}
+#: modules that may import ``build123d``: the backend, its lazy import and its STEP files
+ALLOWED = {"cad/_b3d.py", "cad/_occt.py", "cad/_occt_step.py"}
 
 
-def test_only_the_backend_imports_pythonscad() -> None:
+def test_only_the_backend_imports_build123d() -> None:
     root = Path(cadder.__file__).parent
     importers = {
         str(path.relative_to(root))
         for path in root.rglob("*.py")
-        if re.search(r"^\s*(from|import) pythonscad\b", path.read_text(), re.MULTILINE)
+        if re.search(r"^\s*(from|import) build123d\b", path.read_text(), re.MULTILINE)
     }
     assert importers <= ALLOWED, importers - ALLOWED
 
 
 def test_the_api_builds_and_exports_solids(tmp_path: Path) -> None:
-    solid = cad.cube([10, 10, 5]) - cad.cylinder(d=4, h=20, center=True, fn=16)
+    solid = cad.cube([10, 10, 5]) - cad.cylinder(d=4, h=20, center=True)
     plate = cad.linear_extrude(cad.square([4, 2], center=True), height=1).translate([20, 0, 0])
     points, faces = (solid | plate).mesh()
     assert len(points) > 8 and len(faces) > 12
@@ -35,39 +34,6 @@ def test_the_api_builds_and_exports_solids(tmp_path: Path) -> None:
 
 def test_every_name_in_all_exists() -> None:
     assert all(hasattr(cad, name) for name in cad.__all__)
-
-
-def test_an_unknown_backend_is_an_error() -> None:
-    import subprocess
-    import sys
-
-    result = subprocess.run(
-        [sys.executable, "-c", "import cadder.cad"],
-        env={"CADDER_BACKEND": "nonsense", "PATH": ""},
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert "Unknown CADDER_BACKEND" in result.stderr
-
-
-def test_the_occt_backend_is_selectable() -> None:
-    import subprocess
-    import sys
-
-    pytest.importorskip("build123d")
-    result = subprocess.run(
-        [sys.executable, "-c", "import cadder.cad as c; print(c.BACKEND, c.cube([1, 2, 3]).volume)"],
-        env={**os.environ, "CADDER_BACKEND": "occt"},
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["occt", "6.0"]
-
-
-def test_the_backend_follows_the_environment() -> None:
-    assert os.environ.get("CADDER_BACKEND", "occt") == cad.BACKEND
 
 
 def test_a_solid_has_the_size_and_position_of_its_bounding_box() -> None:
@@ -98,6 +64,5 @@ def test_importing_the_occt_backend_emits_no_lib3mf_deprecation_warning() -> Non
         capture_output=True,
         text=True,
         check=True,
-        env={**os.environ, "CADDER_BACKEND": "occt"},
     )
     assert "_pack_" not in result.stdout and "lib3mf" not in result.stdout.lower(), result.stdout

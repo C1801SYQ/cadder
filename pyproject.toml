@@ -25,11 +25,10 @@ dependencies = [
 ]
 
 [tool.uv.build-backend]
-module-name = ["cadder", "cpsk_core", "pythonscad-stubs"]
+module-name = ["cadder", "cpsk_core"]
 
 [project.optional-dependencies]
 diff = ["manifold3d>=3.0"]
-pythonscad = ["pythonscad>=1.1"]  # the deprecated mesh backend (CADDER_BACKEND=pythonscad)
 # cadder.fem: the mesher, the picture renderer and the installer of CalculiX (``cadder fem-setup``)
 fem = ["gmsh>=4.15", "manifold3d>=3.0", "py-rattler>=0.29", "pytetwild>=0.4.2", "vtk>=9.7"]
 # cadder.docs (``cadder docs``: booklets as HTML and PDF; WeasyPrint needs Pango) and the arrows
@@ -85,20 +84,17 @@ ignore = [
 # cadder is a framework: it never imports a project (its tests use their own fixture project)
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "plotzker".msg = "cadder must not depend on a project"
-"pythonscad".msg = "import geometry from cadder.cad: the backend module is the only one that imports pythonscad"
 "build123d".msg = "import geometry from cadder.cad: its backend modules are the only ones that import build123d"
 
 [tool.ruff.lint.per-file-ignores]
-"src/cadder/cad/_pythonscad.py" = ["TID251"]  # the backend itself
 "src/cadder/cad/_b3d.py" = ["TID251"]  # the lazy import of it
 "src/cadder/cad/_occt.py" = ["TID251"]  # the backend itself
 "src/cadder/cad/_occt_step.py" = ["TID251"]  # its STEP files
 "tests/test_cad_backends.py" = ["TID251"]
-"src/cadder/diff/snapshot.py" = ["TID251"]  # runs old revisions of a project, which import pythonscad
 
 [tool.ruff.lint.isort]
 known-first-party = ["cadder", "cpsk_core", "cpsk_freecad"]
-known-third-party = ["pythonscad", "vtk"]
+known-third-party = ["vtk"]
 
 [tool.mypy]
 python_version = "3.14"

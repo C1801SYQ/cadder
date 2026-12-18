@@ -221,7 +221,9 @@ def _mesh_gmsh(stl: Path, field: SizeField, workdir: Path, name: str, algorithm:
             timeout=GMSH_TIMEOUT_S,
         )
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"timed out after {GMSH_TIMEOUT_S} s (is the STL too fine? use CADDER_FN=20)") from None
+        raise RuntimeError(
+            f"timed out after {GMSH_TIMEOUT_S} s (is the STL too fine? coarsen CADDER_MESH_TOL)"
+        ) from None
     errors = [line for line in (result.stdout + result.stderr).splitlines() if line.startswith("Error")]
     if result.returncode != 0 or not msh.is_file():
         tail = (result.stdout + result.stderr).strip().splitlines()[-3:]

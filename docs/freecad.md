@@ -19,13 +19,12 @@ macOS app has it; conda's needs `conda install lxml`).
 
 Known: with conda-forge's FreeCAD 26.3 on Linux (aarch64 and x86_64, tried in containers) `freecadcmd`
 ends with a segmentation fault (exit -11) after it has written a file built from STL meshes
-(`brep=False`, the PythonSCAD path), so `build_assembly` reports a failure and
+(`brep=False`), so `build_assembly` reports a failure and
 `test_the_gui_opens_the_shapes_visible_and_colored[meshes]` fails there; the B-rep path, the default,
 exits cleanly and its 15 other tests pass. The macOS app does not do it.
 
-On the `occt` backend every part in the file is an exact solid (a `Part::Feature`: its faces and
-edges can be picked, measured and used for more joints); on the deprecated PythonSCAD backend it is a
-mesh. A boolean OpenCASCADE cannot build (see `BooleanError`) fails the export, as it fails
+Every part in the file is an exact solid (a `Part::Feature`: its faces and edges can be picked,
+measured and used for more joints); with `brep=False` it is a mesh. A boolean OpenCASCADE cannot build (see `BooleanError`) fails the export, as it fails
 `cadder step`.
 
 ## From an assembly model
@@ -129,8 +128,6 @@ its bounding box) there.
 ## Limitations
 
 - A component has one color (the instance's or the part's majority color), not one per face.
-- On the PythonSCAD backend parts are meshes: no faces to pick, so extra joints go on the part
-  origins or by script.
 - Travel limits are stored on the joints, but `Assembly.solve()` from a script does not enforce
   them.
 - No coupled motion: no belt, gear or rack-and-pinion joints.

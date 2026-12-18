@@ -14,7 +14,7 @@ from demo.project import SLIDE
 from demo.slide import RAIL, SLED, SLED_ASSEMBLY
 
 from cadder.assembly import Assembly, AssemblyBuilder, Slider
-from cadder.cad import BACKEND, cube
+from cadder.cad import cube
 from cadder.freecad import Body, Component, FreeCadAssembly, Joint
 from cadder.freecad.export import BUILD_SCRIPT, build_assembly, export_assembly, shared_name
 from cadder.freecad.from_model import from_assembly
@@ -53,7 +53,6 @@ def test_congruent_components_share_one_stl(tmp_path: Path) -> None:
     assert manifest["output"] == str(tmp_path / "Slide.FCStd")
 
 
-@pytest.mark.skipif(BACKEND != "occt", reason="B-rep shapes need the occt backend")
 def test_congruent_components_share_one_brep(tmp_path: Path) -> None:
     manifest = json.loads(export_assembly(SLIDE, tmp_path, log=lambda _: None).read_text())
     entries = {c["name"]: c for c in manifest["components"]}
@@ -295,7 +294,7 @@ def _placed_shapes(fcstd: Path) -> dict[str, dict[str, object]]:
     return json.loads(out.read_text())
 
 
-@pytest.mark.skipif(not _has_freecad() or BACKEND != "occt", reason="FreeCAD or the occt backend missing")
+@pytest.mark.skipif(not _has_freecad(), reason="FreeCAD not installed")
 @pytest.mark.parametrize("assembly", ["slide", "sleds"])
 def test_every_component_is_the_exact_solid_where_cadder_has_it(assembly: str, tmp_path: Path) -> None:
     """The B-rep file, its placement and the shared masters together put each component's exact
@@ -349,8 +348,6 @@ def test_the_gui_opens_the_shapes_visible_and_colored(brep: bool, tmp_path: Path
     """FreeCAD's GUI (without a window) accepts the file's ``GuiDocument.xml`` and opens it as built:
     the shapes show in their components' colors, the joints and origins are hidden, the assembly
     solves. Without a readable ``GuiDocument.xml`` the colors and visibility are lost."""
-    if brep and BACKEND != "occt":
-        pytest.skip("B-rep shapes need the occt backend")
     try:
         gui = find_tool("freecad")
     except RuntimeError:

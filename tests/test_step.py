@@ -53,7 +53,7 @@ def test_an_assembly_shares_the_shape_of_a_part_placed_many_times(plate: _occt.S
         ),
     )
     target = tmp_path / "machine.step"
-    cad.export_step(tree, str(target)) if cad.BACKEND == "occt" else _occt.export_step(tree, str(target))
+    cad.export_step(tree, str(target))
     text = target.read_text()
     assert text.count("MANIFOLD_SOLID_BREP") == 2  # the plate and the screw, however often placed
     root = _occt_step.read_step(target)
@@ -96,8 +96,8 @@ def test_an_unreadable_file_is_an_error(tmp_path: Path) -> None:
         _occt_step.read_step(tmp_path / "bad.step")
 
 
-def run_step(*args: str, out: Path, backend: str) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "CADDER_BACKEND": backend, "PYTHONPATH": str(FIXTURE / "src")}
+def run_step(*args: str, out: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(FIXTURE / "src")}
     return subprocess.run(
         [sys.executable, "-m", "cadder", "step", *args, "--out", str(out)],
         cwd=FIXTURE,
@@ -109,7 +109,7 @@ def run_step(*args: str, out: Path, backend: str) -> subprocess.CompletedProcess
 
 
 def test_the_command_writes_parts_and_assemblies(tmp_path: Path) -> None:
-    result = run_step("plate", "stack", "slide", out=tmp_path, backend="occt")
+    result = run_step("plate", "stack", "slide", out=tmp_path)
     assert result.returncode == 0, result.stderr
     assert sorted(p.name for p in tmp_path.glob("*.step")) == ["plate.step", "slide.step", "stack.step"]
     stack = _occt_step.read_step(tmp_path / "stack.step")
@@ -120,7 +120,7 @@ def test_the_command_writes_parts_and_assemblies(tmp_path: Path) -> None:
 
 
 def test_a_name_that_is_a_part_and_an_assembly_exports_both(tmp_path: Path) -> None:
-    result = run_step("sled", out=tmp_path, backend="occt")
+    result = run_step("sled", out=tmp_path)
     assert result.returncode == 0, result.stderr
     assert sorted(p.name for p in tmp_path.glob("*.step")) == ["sled.step", "sled_assembly.step"]
     sled = _occt_step.read_step(tmp_path / "sled_assembly.step")
@@ -132,19 +132,11 @@ def test_a_name_that_is_a_part_and_an_assembly_exports_both(tmp_path: Path) -> N
 
 
 def test_the_default_is_the_assemblies_and_the_made_parts(tmp_path: Path) -> None:
-    result = run_step(out=tmp_path, backend="occt")
+    result = run_step(out=tmp_path)
     assert result.returncode == 0, result.stderr
     names = {p.name for p in tmp_path.glob("*.step")}
     assert {"stack.step", "slide.step", "sled_assembly.step"} <= names
     assert "floor.step" not in names  # reference geometry is no part the project makes
-
-
-def test_the_pythonscad_backend_says_what_it_needs(tmp_path: Path) -> None:
-    result = run_step("plate", out=tmp_path, backend="pythonscad")
-    assert result.returncode != 0
-    output = result.stderr + result.stdout
-    assert "CADDER_BACKEND=occt" in output
-    assert "pip install" not in output  # no extra to install: the OpenCASCADE packages are dependencies
 
 
 @pytest.mark.parametrize("repaint", [None, "Red"])
@@ -158,7 +150,7 @@ def test_a_moved_part_keeps_its_name_and_colors(repaint: str | None, tmp_path: P
 
 
 def test_each_step_file_is_written_once(tmp_path: Path) -> None:
-    result = run_step(out=tmp_path, backend="occt")
+    result = run_step(out=tmp_path)
     assert result.returncode == 0, result.stderr
     wrote = [line for line in result.stdout.splitlines() if line.startswith("wrote ")]
     assert any("sled_assembly.step" in line for line in wrote)  # sled is both a part and an assembly

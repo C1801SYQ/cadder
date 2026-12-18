@@ -43,15 +43,13 @@ def _get_any(name: str, parts: Mapping[str, Part], bonded: Mapping[str, BondedCh
 def export_part_stl(name: str, dest: Path, parts: Mapping[str, Part]) -> None:
     """Write the part, in its analysis frame, as an STL file for the FEM mesher.
 
-    On the OCCT backend it is made from the exact B-rep (a :class:`~cadder.cad.BooleanError` if
-    OpenCASCADE cannot build it): a mesh boolean of coarse facets leaves needles and steps where
+    It is made from the exact B-rep (a :class:`~cadder.cad.BooleanError` if OpenCASCADE cannot
+    build it): a mesh boolean of coarse facets leaves needles and steps where
     curved surfaces coincide, which the mesher then has to resolve.
     """
     from cadder.cad import export
 
-    solid = _get(name, parts).analysis_geometry()
-    exact = getattr(solid, "exact", None)  # PythonSCAD has meshes only
-    export(exact() if exact else solid, str(dest))
+    export(_get(name, parts).analysis_geometry().exact(), str(dest))
 
 
 def part_json(

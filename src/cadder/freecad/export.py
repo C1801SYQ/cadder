@@ -8,10 +8,10 @@ onto themselves are tried (mirror images are different shapes). A component with
 ``placement`` (one derived from an assembly model) needs no search: the components with the
 same ``shape`` share its mesh in the part's own frame, and its entry has the ``placement``.
 
-On the OCCT backend the shapes are exact: one BREP file per shared shape in ``brep/`` (in the
-shape's own frame) and every component's entry has the ``placement`` that takes it to its place
-(a congruent component's included: the found rotation about the centers, as a placement). On the
-PythonSCAD backend they are STL meshes in ``stl/``, as described above.
+By default the shapes are exact: one BREP file per shared shape in ``brep/`` (in the shape's own
+frame) and every component's entry has the ``placement`` that takes it to its place (a congruent
+component's included: the found rotation about the centers, as a placement). With ``brep=False``
+they are STL meshes in ``stl/``, as described above.
 
 The manifest (``version`` 3)::
 
@@ -148,15 +148,14 @@ def _united(solid: Solid | Sequence[Solid]) -> Solid:
 
 
 def export_assembly(
-    assembly: FreeCadAssembly, out_dir: Path, log: Callable[[str], None] = print, brep: bool | None = None
+    assembly: FreeCadAssembly, out_dir: Path, log: Callable[[str], None] = print, brep: bool = True
 ) -> Path:
     """Write the assembly's shapes and manifest into ``out_dir/<name>/``; returns the manifest.
 
     The shapes are BREP files (exact solids; a :class:`~cadder.cad.BooleanError` if OpenCASCADE
-    cannot build one) on the OCCT backend, STL meshes otherwise; ``brep`` says which."""
-    from cadder.cad import BACKEND, export
+    cannot build one), or STL meshes with ``brep=False``."""
+    from cadder.cad import export
 
-    brep = BACKEND == "occt" if brep is None else brep
     components, bodies, joints = assembly.resolve()
     folder = out_dir / assembly.name
     shape_dir = folder / ("brep" if brep else "stl")

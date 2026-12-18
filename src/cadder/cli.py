@@ -5,10 +5,9 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
 
     cadder check                 # design checks + key numbers
     cadder stl [NAMES]           # parts → stl/
-    cadder step [NAMES]          # parts and assemblies → step/*.step (CADDER_BACKEND=occt)
-    cadder render [NAMES]        # parts + assemblies → renders/*.png (the PythonSCAD app; VTK on occt)
+    cadder step [NAMES]          # parts and assemblies → step/*.step
+    cadder render [NAMES]        # parts + assemblies → renders/*.png
     cadder render --inspect      # all views → renders/inspect/<name>_<view>.png
-    cadder csg NAME              # a part or assembly as OpenSCAD CSG (the PythonSCAD preview; not on occt)
     cadder part --list           # parts with profile, material and FEM state
     cadder part NAME [--json]    # a part's print/FEM properties (--json: for an FEM reviewer)
     cadder fem-status            # FEM state of every part, stale verdicts flagged
@@ -45,7 +44,7 @@ import typer
 
 from cadder.checks import DesignError
 from cadder.project import Project, find_spec, load_project
-from cadder.render import export_stls, render_pngs, select, shown, target_csg
+from cadder.render import export_stls, render_pngs, select, shown
 
 
 def reports_errors[**P](command: Callable[P, None]) -> Callable[P, None]:
@@ -87,7 +86,6 @@ class Refine(StrEnum):
 
 
 OutDir = Annotated[Path | None, typer.Option(help="Output folder.")]
-PythonscadBinary = Annotated[str | None, typer.Option("--pythonscad", help="Path to the PythonSCAD binary.")]
 
 
 def check(project: Project) -> None:
@@ -304,7 +302,7 @@ def _step_command(
         bool, typer.Option(help="Export parts as they are printed (default: their model frame).")
     ] = False,
 ) -> None:
-    """Export parts and assemblies to STEP (needs CADDER_BACKEND=occt)."""
+    """Export parts and assemblies to STEP."""
     from cadder.step import export_steps
 
     project: Project = ctx.obj
@@ -319,28 +317,10 @@ def _render_command(
         bool,
         typer.Option(help="Render all views (iso, rear iso, front, rear, left, right, top) to renders/inspect/."),
     ] = False,
-    pythonscad: PythonscadBinary = None,
 ) -> None:
-    """Render parts and assemblies to PNG (the PythonSCAD app, or VTK with CADDER_BACKEND=occt)."""
+    """Render parts and assemblies to PNG."""
     project: Project = ctx.obj
-    render_pngs(project, names, out, pythonscad, inspect, log=typer.echo)
-
-
-def _csg_command(
-    ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="Part or assembly name.")],
-    out: Annotated[Path | None, typer.Option(help="Write to this file (default: standard output).")] = None,
-) -> None:
-    """Print a part or assembly as OpenSCAD CSG, for the PythonSCAD app (PythonSCAD backend only, deprecated).
-
-    ``import()`` paths are relative to the output file's folder, or to the current folder.
-    """
-    project: Project = ctx.obj
-    select([name], [*project.parts(), *project.assemblies()])
-    if out is None:
-        typer.echo(target_csg(project, name, Path.cwd()))
-    else:
-        out.write_text(target_csg(project, name, out.resolve().parent))
+    render_pngs(project, names, out, inspect, log=typer.echo)
 
 
 def _part_command(
@@ -869,7 +849,7 @@ def _drilling_command(
     write_drilling(project, names, out)
 
 
-def _all_command(ctx: typer.Context, pythonscad: PythonscadBinary = None) -> None:
+def _all_command(ctx: typer.Context) -> None:
     """Run check, stl, drilling, the project's extra outputs and render."""
     project: Project = ctx.obj
     check(project)
@@ -877,7 +857,7 @@ def _all_command(ctx: typer.Context, pythonscad: PythonscadBinary = None) -> Non
     write_drilling(project)
     for step in project.all_steps:
         step()
-    render_pngs(project, binary=pythonscad, log=typer.echo)
+    render_pngs(project, log=typer.echo)
 
 
 #: The commands every project has, in the order the help lists them
@@ -886,7 +866,6 @@ _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("stl", _stl_command),
     ("step", _step_command),
     ("render", _render_command),
-    ("csg", _csg_command),
     ("part", _part_command),
     ("fem", _fem_command),
     ("fem-status", _fem_status_command),

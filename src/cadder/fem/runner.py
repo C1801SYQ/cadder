@@ -156,8 +156,8 @@ def export_part_stl(name: str, dest: Path, project: str) -> None:
     facet count is read when the geometry modules are imported. ``project`` is the project's spec."""
     if not project:
         raise RuntimeError(f"STL export of {name}: no project spec to export it from")
-    # facets per circle: PythonSCAD reads CADDER_FN, the OCCT tessellation the two mesh tolerances
-    facets = {"CADDER_FN": str(FEM_FACETS), "CADDER_MESH_ANGLE": str(math.tau / FEM_FACETS), "CADDER_MESH_TOL": "0.1"}
+    # facets per circle: the tessellation's two tolerances
+    facets = {"CADDER_MESH_ANGLE": str(math.tau / FEM_FACETS), "CADDER_MESH_TOL": "0.1"}
     env = {**os.environ, **facets}
     cmd = [sys.executable, "-m", "cadder", "--project", project, "part", name]
     result = subprocess.run(

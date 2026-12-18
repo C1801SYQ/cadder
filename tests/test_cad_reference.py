@@ -1,31 +1,33 @@
-"""The two geometry backends agree: the same construction gives the same volume, extent and colors.
+"""The geometry backend against OpenSCAD's results: volume, extent, area and colors of constructions.
 
-Boxy shapes agree to rounding; round ones differ by design (``fn=`` facets against exact
-circles), within the tolerance given with each case.
+The reference numbers (``data/cad_reference.json``) were measured on the mesh backend cadder had
+before (#41), so they are OpenSCAD's: boxy shapes agree to rounding, round ones differ by design
+(its 64- to 256-gons against exact circles), within the tolerance given with each case.
 """
 
+import json
 import math
 import warnings
 from collections.abc import Callable
+from pathlib import Path
 from types import ModuleType
 
 import numpy as np
 import pytest
 
-pytest.importorskip("build123d")
+from cadder.cad import _occt
 
-from cadder.cad import _occt, _pythonscad
-
-BACKENDS = {"pythonscad": _pythonscad, "occt": _occt}
 Build = Callable[[ModuleType], object]
+#: case group → case name → (volume or area, low corner, high corner); colors: name → palette keys
+REFERENCE = json.loads((Path(__file__).parent / "data" / "cad_reference.json").read_text())
 
 
 def stats(solid) -> tuple[float, np.ndarray, np.ndarray]:
-    """Volume and bounding box of a 3D solid, from its mesh (the same measure for both backends)."""
+    """Volume and bounding box of a 3D solid, from its mesh."""
     points, faces = solid.mesh()
     pts = np.asarray(points, dtype=float)
     volume = 0.0
-    for face in faces:  # PythonSCAD's faces may be polygons
+    for face in faces:
         for i in range(1, len(face) - 1):
             a, b, c = pts[face[0]], pts[face[i]], pts[face[i + 1]]
             volume += float(np.dot(a, np.cross(b, c))) / 6
@@ -40,29 +42,29 @@ def outline_area(sketch) -> tuple[float, np.ndarray, np.ndarray]:
     return area, pts.min(axis=0), pts.max(axis=0)
 
 
-def both(build: Build) -> tuple[object, object]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)  # fn= is ignored by the occt backend
-        return build(_pythonscad), build(_occt)
+def reference(group: str, name: str) -> tuple[float, np.ndarray, np.ndarray]:
+    """OpenSCAD's measure of a case: volume or area, low and high corner of the bounding box."""
+    measure, low, high = REFERENCE[group][name]
+    return measure, np.asarray(low), np.asarray(high)
 
 
 # case name: (construction, relative tolerance of the volume)
 SOLIDS: dict[str, tuple[Build, float]] = {
     "cube": (lambda m: m.cube([3, 4, 5]), 1e-9),
     "cube centered": (lambda m: m.cube([3, 4, 5], center=True), 1e-9),
-    "cylinder": (lambda m: m.cylinder(d=10, h=7, fn=128), 2e-3),
-    "cylinder centered": (lambda m: m.cylinder(d=10, h=7, center=True, fn=128), 2e-3),
-    "cone": (lambda m: m.cylinder(d1=10, d2=4, h=7, fn=128), 2e-3),
-    "sphere": (lambda m: m.sphere(r=5, fn=64), 2e-2),
+    "cylinder": (lambda m: m.cylinder(d=10, h=7), 2e-3),
+    "cylinder centered": (lambda m: m.cylinder(d=10, h=7, center=True), 2e-3),
+    "cone": (lambda m: m.cylinder(d1=10, d2=4, h=7), 2e-3),
+    "sphere": (lambda m: m.sphere(r=5), 2e-2),
     "translate": (lambda m: m.cube([1, 2, 3]).translate([5, -6, 7]), 1e-9),
     "rotate x then y then z": (lambda m: m.cube([1, 2, 3]).rotate([30, 40, 50]), 1e-6),
-    "rotate 90 about x": (lambda m: m.cylinder(d=2, h=10, fn=64).rotate([90, 0, 0]), 1e-2),
+    "rotate 90 about x": (lambda m: m.cylinder(d=2, h=10).rotate([90, 0, 0]), 1e-2),
     "mirror": (lambda m: m.cube([1, 2, 3]).translate([5, 0, 0]).mirror([1, 0, 0]), 1e-9),
     "mirror oblique": (lambda m: m.cube([1, 2, 3]).translate([5, 0, 0]).mirror([1, 1, 0]), 1e-9),
     "union": (lambda m: m.cube([4, 4, 4]) | m.cube([4, 4, 4]).translate([2, 2, 2]), 1e-9),
     "difference": (lambda m: m.cube([10, 10, 10]) - m.cube([2, 2, 20]).translate([4, 4, -5]), 1e-9),
     "difference of a list": (
-        lambda m: m.cube([20, 20, 5]) - [m.cylinder(d=3, h=9, fn=96).translate([3 + 4 * i, 10, -2]) for i in range(4)],
+        lambda m: m.cube([20, 20, 5]) - [m.cylinder(d=3, h=9).translate([3 + 4 * i, 10, -2]) for i in range(4)],
         4e-3,
     ),
     "intersection": (lambda m: m.cube([4, 4, 4]) & m.cube([4, 4, 4]).translate([2, 2, 2]), 1e-9),
@@ -74,40 +76,38 @@ SOLIDS: dict[str, tuple[Build, float]] = {
         1e-9,
     ),
     "extrude an annulus": (
-        lambda m: m.linear_extrude(m.circle(d=10, fn=128) - m.circle(d=4, fn=128), height=2),
+        lambda m: m.linear_extrude(m.circle(d=10) - m.circle(d=4), height=2),
         2e-3,
     ),
     "hull of 2D": (
-        lambda m: m.linear_extrude(m.hull(m.circle(d=4, fn=128), m.square(2).translate([8, 0])), height=1),
+        lambda m: m.linear_extrude(m.hull(m.circle(d=4), m.square(2).translate([8, 0])), height=1),
         2e-3,
     ),
     "hull of boxes": (
         lambda m: m.hull(m.cube([4, 6, 1]), m.cube([6, 4, 1]).translate([-1, 1, 0])),
         1e-9,
     ),
-    "rotate_extrude": (lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), fn=256), 2e-3),
+    "rotate_extrude": (lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0])), 2e-3),
     "rotate_extrude a quarter turn": (
-        lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), angle=90, fn=256),
+        lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), angle=90),
         2e-3,
     ),
     "rotate_extrude clockwise": (
-        lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), angle=-90, fn=256),
+        lambda m: m.rotate_extrude(m.square([2, 3]).translate([5, 0]), angle=-90),
         2e-3,
     ),
     "rotate_extrude left of the axis": (
-        lambda m: m.rotate_extrude(m.square([2, 3]).translate([-7, 0]), angle=90, fn=256),
+        lambda m: m.rotate_extrude(m.square([2, 3]).translate([-7, 0]), angle=90),
         2e-3,
     ),
-    "rotate_extrude up to the axis": (lambda m: m.rotate_extrude(m.square([2, 3]), fn=256), 2e-3),
-    "rotate_extrude below y=0": (lambda m: m.rotate_extrude(m.square([1, 1]).translate([3, -4]), fn=256), 2e-3),
+    "rotate_extrude up to the axis": (lambda m: m.rotate_extrude(m.square([2, 3])), 2e-3),
+    "rotate_extrude below y=0": (lambda m: m.rotate_extrude(m.square([1, 1]).translate([3, -4])), 2e-3),
     "rotate_extrude a list": (
-        lambda m: m.rotate_extrude([m.square(2).translate([5, 0]), m.square(1).translate([10, 0])], angle=90, fn=256),
+        lambda m: m.rotate_extrude([m.square(2).translate([5, 0]), m.square(1).translate([10, 0])], angle=90),
         2e-3,
     ),
     "rotate_extrude a cove": (  # a square less a circle: a fillet round a boss
-        lambda m: m.rotate_extrude(
-            m.square([4.01, 4]).translate([5.99, 0]) - m.circle(r=4, fn=256).translate([10, 4]), fn=256
-        ),
+        lambda m: m.rotate_extrude(m.square([4.01, 4]).translate([5.99, 0]) - m.circle(r=4).translate([10, 4])),
         1e-2,
     ),
     "chamfered offset": (
@@ -115,7 +115,7 @@ SOLIDS: dict[str, tuple[Build, float]] = {
         1e-9,
     ),
     "teardrop": (
-        lambda m: m.linear_extrude(m.circle(d=6, fn=128) | m.square([3, 3]).rotate([0, 0, 45]), height=4),
+        lambda m: m.linear_extrude(m.circle(d=6) | m.square([3, 3]).rotate([0, 0, 45]), height=4),
         3e-3,
     ),
     "align": (
@@ -140,9 +140,8 @@ SOLIDS: dict[str, tuple[Build, float]] = {
 @pytest.mark.parametrize("name", SOLIDS)
 def test_solids_have_the_same_volume_and_extent(name: str) -> None:
     build, tolerance = SOLIDS[name]
-    reference, other = both(build)
-    volume_a, low_a, high_a = stats(reference)
-    volume_b, low_b, high_b = stats(other)
+    volume_a, low_a, high_a = reference("solids", name)
+    volume_b, low_b, high_b = stats(build(_occt))
     assert volume_b == pytest.approx(volume_a, rel=tolerance)
     assert volume_b > 0
     assert low_b == pytest.approx(low_a, abs=max(1e-6, 2e-2 * float(np.ptp([low_a, high_a])) * (tolerance > 1e-6)))
@@ -152,10 +151,10 @@ def test_solids_have_the_same_volume_and_extent(name: str) -> None:
 SKETCHES: dict[str, tuple[Build, float]] = {
     "square": (lambda m: m.square([3, 4]), 1e-9),
     "centered square": (lambda m: m.square([3, 4], center=True), 1e-9),
-    "circle": (lambda m: m.circle(d=10, fn=256), 1e-3),
+    "circle": (lambda m: m.circle(d=10), 1e-3),
     "polygon": (lambda m: m.polygon([[0, 0], [4, 0], [0, 3]]), 1e-9),
     "union": (lambda m: m.square(4) | m.square(4).translate([2, 2]), 1e-9),
-    "difference": (lambda m: m.square(10) - m.circle(d=4, fn=256).translate([5, 5]), 1e-3),
+    "difference": (lambda m: m.square(10) - m.circle(d=4).translate([5, 5]), 1e-3),
     "rotated": (lambda m: m.square([3, 4]).rotate([0, 0, 30]), 1e-9),
 }
 
@@ -163,9 +162,8 @@ SKETCHES: dict[str, tuple[Build, float]] = {
 @pytest.mark.parametrize("name", SKETCHES)
 def test_sketches_have_the_same_area_and_extent(name: str) -> None:
     build, tolerance = SKETCHES[name]
-    reference, other = both(build)
-    area_a, low_a, high_a = outline_area(reference)
-    area_b, low_b, high_b = outline_area(other)
+    area_a, low_a, high_a = reference("sketches", name)
+    area_b, low_b, high_b = outline_area(build(_occt))
     assert area_b == pytest.approx(area_a, rel=tolerance)
     assert area_b > 0
     assert low_b == pytest.approx(low_a, abs=1e-2)
@@ -184,42 +182,35 @@ def palette_of(solid) -> dict[tuple[float, ...], int]:
 
 def test_colors_follow_the_faces_through_booleans() -> None:
     def build(m: ModuleType) -> object:
-        body = m.cube([20, 20, 10]).color("Red") - m.cylinder(d=6, h=30, center=True, fn=64).translate(
-            [10, 10, 5]
-        ).color("Blue")
+        body = m.cube([20, 20, 10]).color("Red") - m.cylinder(d=6, h=30, center=True).translate([10, 10, 5]).color(
+            "Blue"
+        )
         return body | m.cube([4, 4, 4]).translate([30, 0, 0])
 
-    reference, other = both(build)
-    for solid in (reference, other):
-        colors = set(palette_of(solid))
-        assert colors == {(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (0.98, 0.84, 0.17, 1.0)}
+    colors = set(palette_of(build(_occt)))
+    assert colors == {(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (0.98, 0.84, 0.17, 1.0)}
 
 
 def test_recoloring_replaces_every_color() -> None:
-    reference, other = both(
-        lambda m: (m.cube([1, 1, 1]).color("Red") | m.cube([1, 1, 1]).translate([1, 0, 0])).color("#2a2a2a")
-    )
-    for solid in (reference, other):
-        assert set(palette_of(solid)) == {(0.16, 0.16, 0.16, 1.0)}
+    m = _occt
+    solid = (m.cube([1, 1, 1]).color("Red") | m.cube([1, 1, 1]).translate([1, 0, 0])).color("#2a2a2a")
+    assert set(palette_of(solid)) == {(0.16, 0.16, 0.16, 1.0)}
 
 
 def test_nothing_colored_has_an_empty_palette() -> None:
-    reference, other = both(lambda m: m.cube([1, 1, 1]))
-    for solid in (reference, other):
-        _, _, palette, face_colors = solid.mesh(color=True, triangulate=True)
-        assert palette == [] and face_colors == []
+    _, _, palette, face_colors = _occt.cube([1, 1, 1]).mesh(color=True, triangulate=True)
+    assert palette == [] and face_colors == []
 
 
 def test_named_and_hex_colors_agree() -> None:
-    for spec in ("Silver", "SlateGray", "#2a2a2a", "#111"):
-        reference, other = both(lambda m, spec=spec: m.cube([1, 1, 1]).color(spec))
-        assert palette_of(other).keys() == palette_of(reference).keys()
+    for spec, keys in REFERENCE["colors"].items():
+        assert set(palette_of(_occt.cube([1, 1, 1]).color(spec))) == {tuple(key) for key in keys}
 
 
 def test_the_surface_is_closed_and_welded() -> None:
     """Every edge of the mesh is shared by two triangles: vertices are shared between faces."""
-    _, other = both(lambda m: m.cube([10, 10, 10]) - m.cylinder(d=4, h=30, center=True, fn=32).translate([5, 5, 5]))
-    _, faces = other.mesh()
+    m = _occt
+    _, faces = (m.cube([10, 10, 10]) - m.cylinder(d=4, h=30, center=True).translate([5, 5, 5])).mesh()
     edges: dict[tuple[int, int], int] = {}
     for a, b, c in faces:
         for edge in ((a, b), (b, c), (c, a)):
@@ -229,8 +220,7 @@ def test_the_surface_is_closed_and_welded() -> None:
 
 
 def test_the_mesh_faces_outward() -> None:
-    _, other = both(lambda m: m.cube([2, 3, 4]).mirror([1, 0, 0]).translate([1, 0, 0]))
-    volume, _, _ = stats(other)
+    volume, _, _ = stats(_occt.cube([2, 3, 4]).mirror([1, 0, 0]).translate([1, 0, 0]))
     assert volume == pytest.approx(24)
 
 
@@ -268,23 +258,11 @@ def test_stl_export_is_ascii_and_matches_the_mesh(tmp_path) -> None:
 def test_svg_sketches_agree(tmp_path) -> None:
     from cadder.hardware.vslot import SKETCH_DIR
 
-    path = str(SKETCH_DIR / "vslot_2020.svg")
-    area_a, low_a, high_a = outline_area(_pythonscad.osimport(path))
-    area_b, low_b, high_b = outline_area(_occt.osimport(path))
+    area_a, low_a, high_a = reference("svg", "vslot_2020.svg")
+    area_b, low_b, high_b = outline_area(_occt.osimport(str(SKETCH_DIR / "vslot_2020.svg")))
     assert area_b == pytest.approx(area_a, rel=2e-3)
     assert low_b == pytest.approx(low_a, abs=1e-3)
     assert high_b == pytest.approx(high_a, abs=1e-3)
-
-
-def test_pythonscad_gives_round_shapes_without_fn_its_default_facets() -> None:
-    """The hardware names no ``fn``; on the PythonSCAD backend it stays as smooth as before."""
-    assert len(_pythonscad.cylinder(d=10, h=1).mesh()[0]) == 2 * _pythonscad.DEFAULT_FN
-    assert len(_pythonscad.cylinder(d=10, h=1, fn=6).mesh()[0]) == 12
-    assert len(_pythonscad.circle(d=10).mesh()[0]) == _pythonscad.DEFAULT_FN
-    profile = _pythonscad.square([2, 3]).translate([5, 0])
-    default = _pythonscad.rotate_extrude(profile, fn=_pythonscad.DEFAULT_FN).mesh()
-    assert len(_pythonscad.rotate_extrude(profile).mesh()[0]) == len(default[0])
-    assert len(_pythonscad.rotate_extrude(profile, fn=6).mesh()[0]) < len(default[0])
 
 
 def test_a_rotate_extrude_across_the_axis_is_an_error_on_occt() -> None:
@@ -309,7 +287,7 @@ def dumbbell(m: ModuleType) -> object:
 TOPOLOGY_OFFSETS: dict[str, Build] = {
     "merges neighbors": lambda m: two_squares(m, 1).offset(r=1),
     "merges neighbors with chamfers": lambda m: two_squares(m, 1).offset(delta=1, chamfer=True),
-    "fills a hole": lambda m: (m.square(20, center=True) - m.circle(d=2, fn=128)).offset(r=2),
+    "fills a hole": lambda m: (m.square(20, center=True) - m.circle(d=2)).offset(r=2),
     "splits at a neck": lambda m: dumbbell(m).offset(delta=-1),
     "splits at a neck with chamfers": lambda m: dumbbell(m).offset(delta=-1, chamfer=True),
     "loses a thin tab": lambda m: m.union(m.square(20), m.square([8, 1]).translate([19, 9])).offset(r=-1),
@@ -321,8 +299,8 @@ TOPOLOGY_OFFSETS: dict[str, Build] = {
 
 @pytest.mark.parametrize("name", TOPOLOGY_OFFSETS)
 def test_offsets_that_change_the_outlines_agree(name: str) -> None:
-    mesh_based, exact = both(lambda m: m.linear_extrude(TOPOLOGY_OFFSETS[name](m), height=1))
-    assert stats(exact)[0] == pytest.approx(stats(mesh_based)[0], rel=5e-3)
+    exact = _occt.linear_extrude(TOPOLOGY_OFFSETS[name](_occt), height=1)
+    assert stats(exact)[0] == pytest.approx(reference("topology_offsets", name)[0], rel=5e-3)
     assert exact.shape.is_valid
 
 
@@ -343,8 +321,8 @@ CHAMFERED: dict[str, tuple[Build, float]] = {
 @pytest.mark.parametrize("name", CHAMFERED)
 def test_chamfered_offsets_of_boolean_results_agree(name: str) -> None:
     build, delta = CHAMFERED[name]
-    mesh_based, exact = both(lambda m: m.linear_extrude(build(m).offset(delta=delta, chamfer=True), height=1))
-    assert stats(exact)[0] == pytest.approx(stats(mesh_based)[0], rel=1e-4)
+    exact = _occt.linear_extrude(build(_occt).offset(delta=delta, chamfer=True), height=1)
+    assert stats(exact)[0] == pytest.approx(reference("chamfered_offsets", name)[0], rel=1e-4)
     assert exact.shape.is_valid
 
 
@@ -360,26 +338,25 @@ def test_a_simple_offset_keeps_exact_curves() -> None:
 
 
 CYLINDERS: dict[str, Build] = {
-    "positional radius": lambda m: m.cylinder(10, 5, fn=128),
-    "positional radii": lambda m: m.cylinder(10, 5, 3, fn=128),
-    "positional center": lambda m: m.cylinder(10, 5, 3, True, fn=128),
-    "equal diameters": lambda m: m.cylinder(h=5, d1=4, d2=4, fn=128),
-    "only r1": lambda m: m.cylinder(h=10, r1=4, fn=128),
+    "positional radius": lambda m: m.cylinder(10, 5),
+    "positional radii": lambda m: m.cylinder(10, 5, 3),
+    "positional center": lambda m: m.cylinder(10, 5, 3, True),
+    "equal diameters": lambda m: m.cylinder(h=5, d1=4, d2=4),
+    "only r1": lambda m: m.cylinder(h=10, r1=4),
 }
 
 
 @pytest.mark.parametrize("name", CYLINDERS)
 def test_cylinder_arguments_mean_the_same(name: str) -> None:
-    mesh_based, exact = both(CYLINDERS[name])
-    mesh_volume, mesh_low, mesh_high = stats(mesh_based)
-    volume, low, high = stats(exact)
+    mesh_volume, mesh_low, mesh_high = reference("cylinders", name)
+    volume, low, high = stats(CYLINDERS[name](_occt))
     assert volume == pytest.approx(mesh_volume, rel=2e-3)
     np.testing.assert_allclose(low, mesh_low, atol=2e-2)
     np.testing.assert_allclose(high, mesh_high, atol=2e-2)
 
 
 def test_a_cylinder_end_not_given_takes_r() -> None:
-    """OpenSCAD's rule (PythonSCAD ignores one of the two here)."""
+    """OpenSCAD's rule."""
     cone = _occt.cylinder(h=5, r=3, r2=1)
     assert cone.volume == pytest.approx(math.pi * 5 / 3 * (9 + 3 + 1))
 
@@ -393,8 +370,7 @@ FUNCTION_FORMS: dict[str, Build] = {
 
 @pytest.mark.parametrize("name", FUNCTION_FORMS)
 def test_the_function_forms_agree(name: str) -> None:
-    mesh_based, exact = both(FUNCTION_FORMS[name])
-    for one, other in zip(stats(mesh_based), stats(exact), strict=True):
+    for one, other in zip(reference("function_forms", name), stats(FUNCTION_FORMS[name](_occt)), strict=True):
         np.testing.assert_allclose(other, one, atol=1e-6)
 
 
@@ -410,8 +386,7 @@ OPERATORS: dict[str, Build] = {
 
 @pytest.mark.parametrize("name", OPERATORS)
 def test_the_operators_agree(name: str) -> None:
-    mesh_based, exact = both(OPERATORS[name])
-    for one, other in zip(stats(mesh_based), stats(exact), strict=True):
+    for one, other in zip(reference("operators", name), stats(OPERATORS[name](_occt)), strict=True):
         np.testing.assert_allclose(other, one, atol=1e-6)
 
 

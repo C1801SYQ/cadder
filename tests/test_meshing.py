@@ -7,12 +7,10 @@ import numpy as np
 import pytest
 
 import cadder.fem.mesh
-from cadder import cad
 from cadder.cad import cube, cylinder, export
 from cadder.fem.mesh import (
     ATTEMPTS,
     GMSH,
-    GMSH_COLLAPSED,
     TETWILD,
     Mesh,
     SizeField,
@@ -65,15 +63,6 @@ def test_collapsing_needles_keeps_the_shape(cove_stl, tmp_path):
     assert collapsed.triangles < cove_stl.triangles
     assert collapsed.volume_mm3 == pytest.approx(cove_stl.volume_mm3, rel=1e-4)
     assert np.array(collapsed.bbox) == pytest.approx(np.array(cove_stl.bbox), abs=1e-3)
-
-
-@needs_solvers
-@pytest.mark.skipif(cad.BACKEND != "pythonscad", reason="exact geometry has no needle triangles to collapse")
-def test_a_tangent_cove_gmsh_fails_on_is_meshed_after_collapsing_its_needles(cove_stl, tmp_path):
-    mesh = mesh_stl(cove_stl.path, SizeField(2.0, 2.0), tmp_path, "coarse")
-    assert mesh.mesher == GMSH_COLLAPSED  # plain gmsh fails on this STL with every setting
-    assert mesh.min_tet_volume() > 0
-    assert mesh.volume() == pytest.approx(cove_stl.volume_mm3, rel=2e-3)
 
 
 @needs_solvers

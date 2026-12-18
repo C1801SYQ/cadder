@@ -28,7 +28,7 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   the constant's own name. One or two letters are fine only in a very narrow scope
   (comprehensions, short loops, temporaries) or where the short name is the convention, such
   as coordinate letters (`x`, `y`, `z`, `u`, `v`). The wider the scope, the more descriptive
-  the name. Allowed abbreviations: names set by a library (such as PythonSCAD's `fn`),
+  the name. Allowed abbreviations: names set by a library (such as OpenSCAD's `fn`),
   `min`, `max`, `id`, `dia` (diameter), `tol` (tolerance), `rect` (rectangle) and unit
   suffixes (`_mm`, `_mpa`, `_g`, `_deg`). Names that belong to a file format or external
   interface (CPSK, TOML keys, `--json` output, the CLI) keep their spelling.
@@ -39,7 +39,7 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   type-annotated function parameters, output with `typer.echo` / `typer.secho` (errors to stderr
   with `err=True`, failures as `raise typer.Exit(code)`), not `argparse`, `click` or bare
   `print` / `sys.exit`. Exception: scripts that run in a limited environment without our
-  dependencies (the FreeCAD Python, code embedded in a PythonSCAD subprocess): there keep to the
+  dependencies (the FreeCAD Python, code embedded in a subprocess): there keep to the
   standard library.
 
 ## 2. Code structure and design
@@ -47,8 +47,7 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - Entry-point code runs only under a guard, `if __name__ == "__main__":`, so importing a
   module never runs it. A script run by `freecadcmd` uses
   `if __name__ in ("__main__", "<file name>"):` and ends a failure with `sys.exit(1)`.
-  Exception: files a host application is meant to run on load (FreeCAD's `Init.py`, a project's
-  `preview.py`).
+  Exception: files a host application is meant to run on load (FreeCAD's `Init.py`).
 - **Flat is better than nested.** Write functions at module level, prefixed with `_` when
   private to the module. Nest a function only if it is short (up to 8 lines) and is one of:
   - a local callable used right where it is defined, such as in a comprehension or as `key=`;
@@ -126,11 +125,11 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - Prefer structural typing (duck typing) such as `Protocol`s over strict inheritance,
   unless inheritance also serves other purposes beyond type adherence (such as code reuse).
 - Geometry comes from `cadder.cad`, never from a geometry library (ruff's TID251 bans
-  `pythonscad`; the backend module `cadder.cad._pythonscad` is the one importer). `Solid` is
+  `build123d`; the backend modules `cadder.cad._occt*` are its importers). `Solid` is
   importable from `cadder.cad`; under `if TYPE_CHECKING:` it costs nothing (annotations are lazy
-  in Python 3.14). `pythonscad` ships no type information: cadder ships a stub-only package
-  (PEP 561), `pythonscad-stubs` (`src/pythonscad-stubs/__init__.pyi`), which mypy finds wherever
-  cadder is installed. Extend the stub, and `cadder.cad`, when using a new function or method.
+  in Python 3.14). Its types are the backend's own (`cadder.cad._occt`), so mypy checks a
+  project's geometry calls wherever cadder is installed. Add a function to `cadder.cad` when
+  using a new one.
 
 ## 4. Comments and docblocks
 
@@ -220,7 +219,7 @@ building blocks are in [`README.md`](README.md).
 - Each part module starts with a docstring: purpose, required hardware (with
   quantities), print settings (material, layer height, infill, orientation). A part defined as a
   `PrintedPart` names its print profile instead of repeating the settings.
-- Circles are exact: **don't pass `fn=`** (deprecated; the PythonSCAD backend adds its own facets).
+- Circles are exact: **don't pass `fn=`** (deprecated and ignored above 8).
   The one exception is a regular polygon, `fn` up to 8: `cylinder(d=across_corners, h=t, fn=6)` is a
   hex nut.
 - 3D booleans and hulls are computed on meshes; their exact B-rep is built only for STEP
