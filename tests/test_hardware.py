@@ -13,16 +13,20 @@ from cadder.hardware import (
     Bearing,
     C14Inlet,
     ConstantForceSpring,
+    CornerBracket,
     CountersunkScrew,
     EccentricSpacer,
     EndstopBoard,
     FlatBar,
+    FurnitureFoot,
     Gt2Belt,
     Gt2Idler,
     Gt2Pulley,
     Hardware,
+    HexBolt,
     HexNut,
     Hinge,
+    LargeWasher,
     LevelingFoot,
     LowHeadScrew,
     Nema17,
@@ -42,8 +46,11 @@ from cadder.hardware import (
     VSlot,
     VWheel,
     Washer,
+    WoodTNut,
     Xt60Female,
     steps_per_mm,
+    stock_length,
+    through_nut_length,
 )
 from cadder.part import CutPiece, PartKind
 from cadder.testing import bounding_box, handle_problems, shell_count, volume
@@ -56,6 +63,11 @@ PARTS: dict[str, Hardware] = {
     "shcs": SocketHeadScrew(3, 12),
     "low_head_screw": LowHeadScrew(5, 25),
     "countersunk_screw": CountersunkScrew(3, 10, 6),
+    "hex_bolt": HexBolt(8, 30),
+    "large_washer": LargeWasher(8),
+    "wood_t_nut": WoodTNut(),
+    "corner_bracket": CornerBracket(),
+    "furniture_foot": FurnitureFoot(30, 15),
     "hex_nut": HexNut(5),
     "hex_nut_m10": HexNut(10),
     "washer": Washer(5),
@@ -308,3 +320,20 @@ def test_every_hardware_solid_is_one_piece(name):
 def test_a_leveling_foot_is_one_piece_whatever_its_size(spec):
     # the ball's polar facet lies below its nominal top by more than 0.01 mm when the ball is large
     assert shell_count(LevelingFoot(*spec).solid()) == 1
+
+
+def test_stock_length_rounds_up_to_what_is_sold() -> None:
+    """The next length that is sold, never a shorter one, and none over the maximum."""
+    assert [stock_length(x) for x in (29.5, 30, 30.1, 66, 75)] == [30, 30, 35, 70, 80]
+    with pytest.raises(ValueError, match="No stock length from 31"):
+        stock_length(31, maximum=34)
+    with pytest.raises(ValueError, match="or more"):
+        stock_length(500)
+
+
+def test_a_bolt_through_a_nut_is_long_enough() -> None:
+    """The grip, the nut and one thread past it, rounded up."""
+    minimum = through_nut_length(8, grip=36)
+    assert minimum == pytest.approx(36 + 6.8 + 1.25)
+    assert HexBolt.at_least(8, minimum) == HexBolt(8, 45)
+    assert SocketHeadScrew.at_least(3, 11, grade="A2") == SocketHeadScrew(3, 12, "A2")
