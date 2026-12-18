@@ -198,8 +198,12 @@ same results but solves on one core, about half as fast. Both builds have only t
 exported in its analysis frame with 20-facet holes (`CADDER_FN=20`, in a subprocess), cleaned,
 meshed (quadratic tetrahedra, fine near loads and supports; see *Meshing* below) and solved per
 load case. A second,
-finer mesh is solved only when some criterion is between **0.6 and 1.6** of its limit (or with
-`--refine always`), and then the two are compared. Load cases that are multiples of each other
+finer mesh is solved only for the load cases with a criterion between **0.6 and 1.6** of its limit
+(all of them with `--refine always`), and then the two are compared for those cases. A case
+further from its limits can't change the verdict: it is judged on the first mesh, with no
+convergence check, and a note says so (`mesh.judged_on` in `result.json` names each case's mesh;
+the case's result files and pictures come from that mesh, and the first mesh is kept as
+`coarse.msh`). Fewer cases on the fine mesh means more threads for each. Load cases that are multiples of each other
 are solved once, in parallel. With a push-only support, only a positive multiple is scaled, and
 not when the support has play: a larger load closes more of the gap. A small part takes about 10 s, a large bracket about 30-40 s with
 pictures.
@@ -346,8 +350,8 @@ after editing them, Reload.
   governing point, the stress components there in MPa with their allowables, and the distance to
   the nearest load or support patch. Displacements are the largest absolute value along the
   stated direction over the nodes of the region.
-- **Thresholds.** Status: PASS up to 85 % of a limit, MARGINAL up to 100 %, FAIL beyond. A second
-  mesh is solved when a criterion is between 0.6 and 1.6. The report flags a possible
+- **Thresholds.** Status: PASS up to 85 % of a limit, MARGINAL up to 100 %, FAIL beyond. A load case
+  is solved on a second mesh when one of its criteria is between 0.6 and 1.6. The report flags a possible
   sharp-corner singularity when the peak stress changes by more than 25 % between meshes.
   Sanity checks: reactions balance the loads within 1 % (a body load included, as the
   nodal forces CalculiX applies for it), compliance (external work) agrees

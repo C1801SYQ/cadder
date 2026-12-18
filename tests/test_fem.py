@@ -579,6 +579,58 @@ def test_a_far_from_limit_check_uses_one_mesh_and_one_solve(tmp_path):
     assert not any(c.name.startswith("convergence") for c in result.checks)
 
 
+def near_and_far_beam_part(far: str) -> PrintedPart:
+    """The cantilever with a tip limit its ``near`` case uses about 80 % of on the coarse mesh, and a
+    ``far`` case well below every limit: a side load (``far="side"``), or a third of ``near`` (``"scaled"``,
+    listed first: on the coarse mesh ``near`` is a multiple of it, not solved)."""
+    part = beam_part((0, 0, 1))
+    near = dataclasses.replace(part.fem.load_cases[0], name="near")
+    load = near.loads[0]
+    vector = (0, LOAD_N, 0) if far == "side" else (0, 0, -LOAD_N / 3)
+    other = dataclasses.replace(near, name="far", loads=(dataclasses.replace(load, vector=vector),))
+    limit = dataclasses.replace(part.fem.displacement_limits[0], limit_mm=3.3)
+    cases = (near, other) if far == "side" else (other, near)
+    return dataclasses.replace(part, fem=dataclasses.replace(part.fem, load_cases=cases, displacement_limits=(limit,)))
+
+
+@needs_solvers
+@pytest.mark.parametrize("far", ["side", "scaled"])
+def test_only_the_load_cases_near_a_limit_are_solved_on_the_fine_mesh(tmp_path, far):
+    stl = tmp_path / "beam.stl"
+    export(cube([L, W, H]), str(stl))
+    part = near_and_far_beam_part(far)
+    lines: list[str] = []
+    result = analyze(part, tmp_path / "auto", RunOptions(size=4.0, graded=False, viz=True), lines.append, stl)
+    assert _solves_per_mesh(lines)["fine"] == 1
+    assert {"near_sheet.png", "far_sheet.png", "near.vtu", "far.vtu"} <= {p.split("/")[-1] for p in result.pictures}
+    assert result.mesh["judged_on"] == {"near": "fine", "far": "coarse"}
+    assert set(result.mesh["meshes"]) == {"coarse", "fine"}
+    assert [c.name for c in result.checks if c.name.startswith("convergence")] == ["convergence/near"]
+    assert {c.name for c in result.checks if c.name.startswith("equilibrium")} == {
+        "equilibrium/near",
+        "equilibrium/far",
+    }
+    assert list(dict.fromkeys(c.case for c in result.criteria)) == [c.name for c in part.fem.load_cases]
+    assert all(c.utilization < 0.6 for c in result.criteria if c.case == "far")
+    assert any("far judged on the coarse one only" in note for note in result.notes), result.notes
+    assert set(result.reactions) == {"near", "far"}
+    folder = tmp_path / "auto" / "beam"
+    assert {"final.msh", "coarse.msh", "final_near.frd", "final_far.frd"} <= {p.name for p in folder.iterdir()}
+    assert not list(folder.glob("fine*")) and not list(folder.glob("coarse_*"))
+    assert '"judged_on"' in markdown(result)
+
+    always = analyze(
+        part, tmp_path / "always", RunOptions(size=4.0, graded=False, refine="always"), lambda _: None, stl
+    )
+    assert always.mesh["judged_on"] == {"near": "fine", "far": "fine"}
+    near = [(c.name, c.status) for c in result.criteria if c.case == "near"]
+    assert near == [(c.name, c.status) for c in always.criteria if c.case == "near"]
+    for c, other in zip(
+        [c for c in result.criteria if c.case == "near"], [c for c in always.criteria if c.case == "near"], strict=True
+    ):
+        assert c.value == pytest.approx(other.value, rel=1e-3), c.name
+
+
 @needs_solvers
 def test_viz_writes_pictures_and_a_vtu_for_every_load_case(tmp_path):
     stl = tmp_path / "beam.stl"

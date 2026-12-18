@@ -62,7 +62,7 @@ from cadder.fem.solve import Forces, Solved, solve_cases
 from cadder.fem.stl import COLLAPSE_TOL, CleanStl, clean_stl, place_stl
 from cadder.fem.summary import block, elapsed_text, summary_of
 from cadder.fem.viz import node_utilization, render, write_case_data
-from cadder.part import FemSpec, MaterialPart
+from cadder.part import FemSpec, LoadCase, MaterialPart
 from cadder.regions import Cylinder, Region
 from cadder.types import Matrix, Vec3
 
@@ -215,6 +215,15 @@ def subject_of(target: MaterialPart | BondedCheck) -> Subject:
     return Subject(target, target.fem, (Piece(target.name, target, target.axis),))
 
 
+@dataclass(frozen=True)
+class Judged:
+    """The load cases one mesh judges, and the results on that mesh."""
+
+    tag: str  #: the mesh: ``"coarse"`` or ``"fine"``
+    solved: Solved
+    cases: tuple[LoadCase, ...]
+
+
 def _solver_material(part: MaterialPart) -> SolverMaterial:
     """The part's effective material in solver units."""
     eff = part.effective_properties()
@@ -309,10 +318,12 @@ def _mesh_and_solve(
     log: Callable[[str], None],
     seed: Solved | None = None,
     reference: Solved | None = None,
+    cases: Sequence[LoadCase] | None = None,
 ) -> Solved:
-    """Mesh every piece and solve (push-only contact starting from ``seed``'s, if given), each
-    CalculiX run within the time ``reference``'s runs predict (see :func:`ccx_limit`); if
-    CalculiX fails on the mesh, mesh again the next way (:data:`ATTEMPTS`)."""
+    """Mesh every piece and solve its load cases (only ``cases``, if given; push-only contact
+    starting from ``seed``'s, if given), each CalculiX run within the time ``reference``'s runs
+    predict (see :func:`ccx_limit`); if CalculiX fails on the mesh, mesh again the next way
+    (:data:`ATTEMPTS`)."""
     first = 0
     while first < len(ATTEMPTS):
         meshes = [
@@ -346,6 +357,7 @@ def _mesh_and_solve(
                 _bond_ties(subject, mesh, views, ranges, bonded),
                 seed,
                 limit_s,
+                cases,
             )
         except SolverMissingError, SolverTimeoutError, SolverMemoryError, DeckError:
             raise  # no mesh helps
@@ -599,12 +611,14 @@ def _piece_stress(solved: Solved, index: int, case: str) -> dict[int, Tensor]:
     return {n: stress[n] for n in solved.views[index].nodes}
 
 
-def _judge(subject: Subject, solved: Solved, reference: Solved | None) -> list[Criterion]:
-    """Strength (per piece) and displacement criteria of every load case on one mesh."""
+def _judge(
+    subject: Subject, solved: Solved, reference: Solved | None, cases: Sequence[LoadCase] | None = None
+) -> list[Criterion]:
+    """Strength (per piece) and displacement criteria of every load case (or of ``cases``) on one mesh."""
     spec = subject.spec
     mesh = solved.mesh
     rows = []
-    for case in spec.load_cases:
+    for case in spec.load_cases if cases is None else cases:
         edges = _patch_edges(spec, solved, case.name)
         safety_factor = case.safety_factor or spec.safety_factor
         run = solved.results[case.name]
@@ -698,10 +712,10 @@ def _judge(subject: Subject, solved: Solved, reference: Solved | None) -> list[C
     return rows
 
 
-def _equilibrium(spec: FemSpec, solved: Solved) -> list[Check]:
+def _equilibrium(cases: Sequence[LoadCase], solved: Solved) -> list[Check]:
     """Reactions must balance the loads on the free directions, the body load's included."""
     checks = []
-    for case in spec.load_cases:
+    for case in cases:
         supports = solved.supports[case.name]
         # CalculiX reports a node's applied load as its reaction along an axis nothing holds; a held
         # rigid body's reaction is on its reference node
@@ -732,11 +746,11 @@ def _equilibrium(spec: FemSpec, solved: Solved) -> list[Check]:
     return checks
 
 
-def _reactions(spec: FemSpec, solved: Solved) -> dict[str, dict[str, list[float]]]:
-    """Each support's reaction on the part in each load case: the reactions on the nodes it holds,
+def _reactions(cases: Sequence[LoadCase], solved: Solved) -> dict[str, dict[str, list[float]]]:
+    """Each support's reaction on the part in each of ``cases``: the reactions on the nodes it holds,
     along the axes it holds them (a node two supports hold counts for the first)."""
     found: dict[str, dict[str, list[float]]] = {}
-    for case in spec.load_cases:
+    for case in cases:
         run, counted = solved.results[case.name], set[int]()
         found[case.name] = {}
         for support in solved.supports[case.name]:
@@ -749,10 +763,10 @@ def _reactions(spec: FemSpec, solved: Solved) -> dict[str, dict[str, list[float]
     return found
 
 
-def _convergence(spec: FemSpec, first: Solved, second: Solved) -> list[Check]:
-    """The compliance (external work) must agree between the two meshes."""
+def _convergence(cases: Sequence[LoadCase], first: Solved, second: Solved) -> list[Check]:
+    """The compliance (external work) of each of ``cases`` must agree between the two meshes."""
     checks = []
-    for case in spec.load_cases:
+    for case in cases:
         a, b = first.results[case.name], second.results[case.name]
         max_a, max_b = _max_displacement(a), _max_displacement(b)
         work_a = _external_work(first.forces[case.name], a)
@@ -776,15 +790,15 @@ def _convergence(spec: FemSpec, first: Solved, second: Solved) -> list[Check]:
 
 def _pictures(
     subject: Subject,
-    final: Solved,
+    groups: Sequence[Judged],
     criteria: list[Criterion],
     work: Path,
     log: Callable[[str], None],
 ) -> list[str]:
-    """Render pictures and a .vtu of every load case into ``work/viz``."""
+    """Render pictures and a .vtu of every load case into ``work/viz``, each from the mesh that judged it."""
     spec = subject.spec
     data_files = []
-    for case in spec.load_cases:
+    for case, final in ((case, group.solved) for group in groups for case in group.cases):
         safety_factor = case.safety_factor or spec.safety_factor
         run = final.results[case.name]
         util: dict[int, float] = {}
@@ -864,13 +878,25 @@ def _mesher_notes(solved: Solved) -> list[str]:
     return notes
 
 
-def _keep_only(work: Path, tag: str) -> None:
-    """Keep the files of mesh ``tag`` under the fixed name ``final``; delete the others."""
+def _keep_only(work: Path, groups: Sequence[Judged]) -> None:
+    """Keep each load case's files from the mesh that judged it, and the other files of the last
+    (finest) mesh, under the fixed name ``final``; the coarse mesh keeps its own other files (its
+    mesh) when it judges a case too; delete the rest."""
+    judged = {case.name: group.tag for group in groups for case in group.cases}
     for path in [*work.glob("rough*"), *work.glob("coarse*"), *work.glob("fine*")]:
-        if path.name.split(".")[0].split("_")[0] == tag:
-            path.rename(path.with_name("final" + path.name[len(tag) :]))
+        tag = path.name.split(".")[0].split("_")[0]
+        rest = path.name[len(tag) :]
+        case = max((name for name in judged if rest.startswith(f"_{name}")), key=len, default=None)
+        if case is not None:
+            keep = "final" if judged[case] == tag else None
+        elif tag == groups[-1].tag:
+            keep = "final"
         else:
+            keep = tag if tag in judged.values() else None
+        if keep is None:
             path.unlink()
+        elif keep != tag:
+            path.rename(path.with_name(keep + rest))
 
 
 def _prepare_geometry(
@@ -909,11 +935,14 @@ def _prepare_geometry(
     return cleaned
 
 
-def _missed_ties(work: Path, tag: str) -> int:
-    """How many bonded nodes CalculiX found no face to tie to (in any load case of mesh ``tag``)."""
+def _missed_ties(work: Path, groups: Sequence[Judged]) -> int:
+    """How many bonded nodes CalculiX found no face to tie to (in any load case, on the mesh that
+    judged it; the finest mesh's other runs too)."""
+    patterns = [f"{group.tag}_{case.name}*" for group in groups[:-1] for case in group.cases]
     missed: set[str] = set()
-    for path in work.glob(f"{tag}_*WarnNodeMissTiedContact.nam"):
-        missed |= {line.strip() for line in path.read_text().splitlines()[1:] if line.strip()}
+    for pattern in [*patterns, f"{groups[-1].tag}_*"]:
+        for path in work.glob(f"{pattern}WarnNodeMissTiedContact.nam"):
+            missed |= {line.strip() for line in path.read_text().splitlines()[1:] if line.strip()}
     return len(missed)
 
 
@@ -961,42 +990,63 @@ def analyze(
     rough = _rough_contact(subject, stls, size_fields, work, options, log)
     first = _mesh_and_solve(subject, stls, size_fields, work, "coarse", options, log, rough, rough)
     criteria = _judge(subject, first, None)
-    near_limit = any(REFINE_BAND[0] <= c.utilization <= REFINE_BAND[1] for c in criteria)
-    refine = not options.quick and (options.refine == "always" or (options.refine == "auto" and near_limit))
-    final, tag = first, "coarse"
-    if refine:
-        log(f"  a criterion is within {REFINE_BAND} of its limit: refining the mesh")
+    refined = _cases_to_refine(spec, criteria, options)
+    kept = tuple(case for case in spec.load_cases if case not in refined)
+    groups = [Judged("coarse", first, spec.load_cases)]
+    if refined:
+        log(
+            f"  a criterion is within {REFINE_BAND} of its limit: refining the mesh"
+            + (f" for {_names(refined)} only" if kept else "")
+        )
         finer = [sizes.scaled(1 / REFINEMENT) for sizes in size_fields]
         seed = first if options.seed_contact else None
         try:
-            final = _mesh_and_solve(subject, stls, finer, work, "fine", options, log, seed, first)
+            fine = _mesh_and_solve(subject, stls, finer, work, "fine", options, log, seed, first, refined)
         except (SolverTimeoutError, SolverMemoryError) as exc:
             log(f"    {exc}: keeping the coarse mesh's results")
-            criteria = _coarse_only(result, first, criteria, exc)
+            criteria = _coarse_only(result, first, criteria, refined, exc)
         else:
-            tag = "fine"
-            criteria = _judge(subject, final, first)
-            result.checks += _convergence(spec, first, final)
-            result.notes.append(f"two meshes ({len(first.mesh.tets)} and {len(final.mesh.tets)} tets)")
+            groups = [*([Judged("coarse", first, kept)] if kept else []), Judged("fine", fine, refined)]
+            fine_rows = _judge(subject, fine, first, refined)
+            criteria = [
+                row
+                for case in spec.load_cases
+                for row in (fine_rows if case in refined else criteria)
+                if row.case == case.name
+            ]
+            result.checks += _convergence(refined, first, fine)
+            result.notes.append(
+                f"two meshes ({len(first.mesh.tets)} and {len(fine.mesh.tets)} tets)"
+                + (
+                    f"; {_names(kept)} judged on the coarse one only: no criterion of "
+                    f"{'it' if len(kept) == 1 else 'them'} within {REFINE_BAND} of its limit, so "
+                    "refinement would not change a verdict (and there is no convergence check)"
+                    if kept
+                    else ""
+                )
+            )
     else:
         result.notes.append(
             f"single mesh ({len(first.mesh.tets)} tets): no criterion within {REFINE_BAND} of its "
             "limit, so refinement would not change a verdict"
         )
-    result.notes += _mesher_notes(final)
+    final = groups[-1].solved
+    result.notes += list(dict.fromkeys(note for group in groups for note in _mesher_notes(group.solved)))
     if rough is not None:
         result.notes.append(f"push-only contact first found on a rough mesh ({len(rough.mesh.tets)} tets)")
     result.criteria = criteria
-    result.notes += final.notes
-    result.checks += _equilibrium(spec, final)
-    result.reactions = _reactions(spec, final)
-    vol = final.mesh.volume()
+    result.notes += _case_notes(spec, groups)
+    result.checks += [check for group in groups for check in _equilibrium(group.cases, group.solved)]
+    reactions = {case: found for group in groups for case, found in _reactions(group.cases, group.solved).items()}
+    result.reactions = {case.name: reactions[case.name] for case in spec.load_cases}
     stl_volume = sum(c.volume_mm3 for c in cleans)
+    volumes = [(group.tag, group.solved.mesh.volume()) for group in groups]
     result.checks.append(
         Check(
             "volume",
-            abs(vol - stl_volume) / stl_volume <= VOLUME_TOL,
-            f"mesh {vol:.0f} vs STL {stl_volume:.0f} mm³",
+            all(abs(vol - stl_volume) / stl_volume <= VOLUME_TOL for _, vol in volumes),
+            ", ".join(f"{mesh + ' ' if len(volumes) > 1 else ''}mesh {vol:.0f}" for mesh, vol in volumes)
+            + f" vs STL {stl_volume:.0f} mm³",
         )
     )
     near_far = [{"near": f.near, "far": f.far} for f in size_fields]
@@ -1009,14 +1059,19 @@ def analyze(
         "solves": (rough.solves if rough else 0) + first.solves + (final.solves if final is not first else 0),
         "stl_triangles": sum(c.triangles for c in cleans),
         "stl_triangles_dropped": sum(c.dropped for c in cleans),
+        "meshes": {group.tag: len(group.solved.mesh.tets) for group in groups},
+        "judged_on": {case.name: group.tag for group in groups for case in group.cases},
     }
     result.assumed = _assumed_inputs(subject)
+    edges = ", ".join(
+        f"{1.5 * group.solved.mesh.size:.1f} mm" + (f" on the {group.tag} mesh" if len(groups) > 1 else "")
+        for group in groups
+    )
     result.notes.append(
         "Supports are fixed constraints (push-only ones keep only the nodes in contact, radial ones hold "
         "only along the radius, elastic ones are springs; no friction "
         "or preload), loads are spread over regions; "
-        f"strength is judged away from the edges of loaded and supported patches "
-        f"({1.5 * final.mesh.size:.1f} mm)"
+        f"strength is judged away from the edges of loaded and supported patches ({edges})"
         + (
             " and from every cylinder that holds the part rigidly (a seat or fixed support)"
             if _held_cylinders(spec)
@@ -1024,7 +1079,7 @@ def analyze(
         )
     )
     if not subject.single:
-        missed = _missed_ties(work, tag)
+        missed = _missed_ties(work, groups)
         tied = ", ".join(
             f"{label.removeprefix('bond ')} {min(sum(f.area for f in side) for side in sides):.0f} mm²"
             for label, sides in final.bonded.items()
@@ -1048,28 +1103,61 @@ def analyze(
         "inputs": "final_<case>.inp",
         "results": "final_<case>.frd",
     }
+    if len(groups) > 1:
+        result.files["coarse_mesh"] = "coarse.msh" if subject.single else "coarse_mesh_<member>.msh"
     if options.viz:
         try:
-            result.pictures = _pictures(subject, final, criteria, work, log)
+            result.pictures = _pictures(subject, groups, criteria, work, log)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             result.notes.append(f"pictures not written: {exc}")
     result.seconds = round(time.time() - started, 1)
     result.finished = datetime.datetime.now().isoformat(timespec="seconds")
-    _keep_only(work, tag)
+    _keep_only(work, groups)
     (work / "result.json").write_text(json.dumps(result.to_dict(), indent=2))
     (work / "part.json").write_text(json.dumps(target.to_dict(), indent=2))
     return result
+
+
+def _cases_to_refine(spec: FemSpec, criteria: Sequence[Criterion], options: RunOptions) -> tuple[LoadCase, ...]:
+    """The load cases the fine mesh solves: those with a criterion inside :data:`REFINE_BAND` on the
+    coarse mesh (a case further from its limit can't change the verdict), all of them with
+    ``refine="always"``, none for a quick run or with ``refine="never"``."""
+    if options.quick or options.refine == "never":
+        return ()
+    if options.refine == "always":
+        return spec.load_cases
+    near = {c.case for c in criteria if REFINE_BAND[0] <= c.utilization <= REFINE_BAND[1]}
+    return tuple(case for case in spec.load_cases if case.name in near)
+
+
+def _names(cases: Sequence[LoadCase]) -> str:
+    return ", ".join(case.name for case in cases)
+
+
+def _case_notes(spec: FemSpec, groups: Sequence[Judged]) -> list[str]:
+    """The solves' notes (``"<case>: ..."``, how much of each push-only support stayed in contact),
+    each case's from the mesh that judged it; a note of no case (the preload's) from the finest mesh."""
+    names = [case.name for case in spec.load_cases]
+    notes = []
+    for group in groups:
+        own = {case.name for case in group.cases}
+        for note in group.solved.notes:
+            case = next((name for name in names if note.startswith(f"{name}: ")), None)
+            if case in own or (case is None and group is groups[-1]):
+                notes.append(note)
+    return notes
 
 
 def _coarse_only(
     result: FemResult,
     coarse: Solved,
     criteria: list[Criterion],
+    refined: Sequence[LoadCase],
     why: SolverTimeoutError | SolverMemoryError,
 ) -> list[Criterion]:
-    """The coarse mesh's ``criteria``, marked as such, when the fine mesh couldn't be solved (out of
-    time, or too large for the machine's memory): the check is inconclusive (a criterion is too close
-    to its limit for the coarse mesh to decide it), and says why."""
+    """The coarse mesh's ``criteria``, those of the ``refined`` cases marked as such, when the fine
+    mesh couldn't be solved (out of time, or too large for the machine's memory): the check is
+    inconclusive (a criterion is too close to its limit for the coarse mesh to decide it), and says why."""
     result.checks.append(Check("fine mesh solved", False, str(why)))
     stopped = (
         "was stopped at its time limit"
@@ -1078,9 +1166,13 @@ def _coarse_only(
     )
     result.notes.append(
         f"coarse mesh only ({len(coarse.mesh.tets)} tets): the fine mesh's solve {stopped}, so the "
-        "criteria are the coarse mesh's and can't decide a verdict this close to a limit"
+        f"criteria of {_names(refined)} are the coarse mesh's and can't decide a verdict this close to a limit"
     )
-    return [dataclasses.replace(c, detail=f"{c.detail}; coarse mesh" if c.detail else "coarse mesh") for c in criteria]
+    names = {case.name for case in refined}
+    return [
+        dataclasses.replace(c, detail=f"{c.detail}; coarse mesh".lstrip("; ")) if c.case in names else c
+        for c in criteria
+    ]
 
 
 def _displacement_row(name: str, case: str, value: float, limit: float, node: int, mesh: Mesh) -> Criterion:
