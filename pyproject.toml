@@ -94,18 +94,6 @@ ignore = [
 [tool.ruff.lint.flake8-tidy-imports]
 banned-module-level-imports = ["reportlab", "svglib", "vtk"]
 
-[tool.ruff.lint.per-file-ignores]
-# each command imports what it runs: `cadder --help` and the light commands start without
-# OpenCASCADE, and the ones of an extra that is not installed fail alone
-"src/cadder/cli.py" = ["PLC0415"]
-"src/cadder/photo/cli.py" = ["PLC0415"]
-"src/cadder/fem/viz_render.py" = ["TID253"]  # a script of its own that only draws with VTK
-"tests/test_illustrate.py" = ["TID253"]
-"src/cadder/cad/_b3d.py" = ["TID251"]  # the lazy import of it
-"src/cadder/cad/_occt.py" = ["TID251"]  # the backend itself
-"src/cadder/cad/_occt_step.py" = ["TID251"]  # its STEP files
-"tests/test_cad_backends.py" = ["TID251"]
-
 [tool.ruff.lint.isort]
 known-first-party = ["cadder", "cpsk_core", "cpsk_freecad"]
 known-third-party = ["vtk"]

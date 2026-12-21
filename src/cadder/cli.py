@@ -1,3 +1,6 @@
+# Each command imports what it runs: `cadder --help` and the light commands start without
+# OpenCASCADE, and the ones of an extra that is not installed fail alone.
+# ruff: noqa: PLC0415
 """The ``cadder`` command line: checks, exports, reports, FEM and the design diff of a project.
 
 Usage (from the project's repository; the project is ``[tool.cadder] project`` in the nearest

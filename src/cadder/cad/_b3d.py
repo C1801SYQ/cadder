@@ -1,3 +1,5 @@
+# The one lazy import of build123d, for the backend modules.
+# ruff: noqa: TID251
 """build123d, imported when geometry is first built, not when :mod:`cadder.cad` is.
 
 ``import build123d`` costs about 0.8 s (it pulls scipy.optimize and ezdxf), which every command pays
