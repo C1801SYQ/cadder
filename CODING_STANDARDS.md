@@ -16,6 +16,9 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **US English spelling** everywhere: docs, comments, docstrings, identifiers, sketch
   comments (center, color, modeled, leveling, aluminum, millimeter, catalog...).
 - PEP 8, enforced by `ruff format` and `ruff check` (config in `pyproject.toml`; line length 119).
+- An exception from a lint rule is written where it applies, with its reason: `# noqa: RULE - reason`
+  on the line, or for a whole file `# ruff: noqa: RULE` at its top under a comment with the reason.
+  Not in `per-file-ignores` in `pyproject.toml`.
 - No star imports (`from x import *`): import names explicitly
   (`from cadder.cad import cube, cylinder`). The one exception is a package `__init__`
   republishing another package's whole public API, marked `# noqa: F403` with the reason.
@@ -67,10 +70,10 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
   - it comes with an optional extra, or exists only in some environments (FreeCAD's modules),
     and the rest of the module works without it.
 
-  Say which on its line: `# noqa: PLC0415 - needs the docs extra`. Two exemptions
-  are in `pyproject.toml` instead: the command-line modules (`cadder.cli`, `cadder.photo.cli`),
-  where each command imports what it runs if that is slow or needs an extra, and the
-  libraries in `banned-module-level-imports`, which are always imported locally. Tests follow the
+  Say which on its line: `# noqa: PLC0415 - needs the docs extra`. Two exemptions are broader: the
+  command-line modules (`cadder.cli`, `cadder.photo.cli`), where each command imports what it
+  runs if that is slow or needs an extra, say so for the whole file; and the libraries in
+  `banned-module-level-imports` (`pyproject.toml`) are always imported locally. Tests follow the
   rule too. Imports under a module-level `if TYPE_CHECKING:` or `try:` are not local. Enforced by
   ruff (PLC0415, TID253).
 - **No circular imports.** Two modules that need each other are split wrong: move what both need

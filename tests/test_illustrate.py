@@ -1,3 +1,5 @@
+# Skipped where VTK is not installed; it needs VTK throughout.
+# ruff: noqa: TID253
 """Pictures for instructions (``cadder.illustrate``), drawn from the demo project's sled."""
 
 from pathlib import Path

@@ -1,3 +1,5 @@
+# The geometry backend itself: it may import build123d.
+# ruff: noqa: TID251
 """The OpenCASCADE backend: exact (B-rep) solids built with build123d, with OpenSCAD's semantics.
 
 A 3D :class:`Solid` is worked on as a triangle mesh (:mod:`cadder.cad._mesh`, manifold3d):

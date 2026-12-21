@@ -1,3 +1,5 @@
+# Each command imports what it runs: the photo extra may not be installed.
+# ruff: noqa: PLC0415
 """``cadder photo``: command-line tools for measuring parts from photos (docs/photo.md).
 
 Every command prints plain text (or JSON with ``--json``) and writes images next to its input
