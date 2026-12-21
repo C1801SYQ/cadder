@@ -23,6 +23,7 @@ from cadder.assembly import Assembly, AssemblyModel, Instance
 from cadder.bom import bom
 from cadder.handles import Handle, compose
 from cadder.part import MaterialPart, Part, PrintedPart, part_fields, plain
+from cadder.studio import downloads
 
 if TYPE_CHECKING:
     from cadder.ledger import IpnLedger
@@ -60,7 +61,8 @@ class PartIds:
 
 def project_summary(project: Project, ids: PartIds) -> dict[str, object]:
     """The project's name, parts (registered ones, by name), assemblies with their
-    parameters, and the trees of the assemblies no other one holds (the root's first)."""
+    parameters, the trees of the assemblies no other one holds (the root's first), and the
+    formats of the Download menus."""
     parts = project.parts()
     assemblies = project.assemblies()
     return {
@@ -77,6 +79,7 @@ def project_summary(project: Project, ids: PartIds) -> dict[str, object]:
         "root_assembly": project.root_assembly,
         "assembly_trees": [tree.to_dict() for tree in project.assembly_trees()],
         "settings": {"bed_mm": list(project.print_bed_mm), "height_mm": project.print_height_mm},
+        "downloads": downloads.menus(),
     }
 
 

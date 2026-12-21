@@ -312,6 +312,7 @@ class CadderStudio extends LitElement {
               : nothing}
             ${this.progress[0] < this.progress[1] ? html`<span class="chip">meshes ${this.progress[0]} / ${this.progress[1]}</span>` : nothing}
             ${store.error ? renderError(store.error) : nothing}
+            ${store.downloadError ? renderError(store.downloadError) : nothing}
           </div>
         </div>
       </div>

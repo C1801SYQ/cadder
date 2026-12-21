@@ -10,7 +10,7 @@ Buttons trigger actions and come in three weights: primary, secondary and ghost,
 
 **Use**
 - One primary button per panel at most (Run check, Lay out print plates, Compare). Everything else is secondary or ghost.
-- Secondary for supporting actions in a row (Show on its own, Download STL, Download CSV). Ghost for quiet actions and icon buttons.
+- Secondary for supporting actions in a row (Show on its own, Download, Download STLs). Ghost for quiet actions and icon buttons.
 - Labels are verbs in sentence case. Downloads are buttons, not underlined links.
 
 **Specs**
@@ -28,6 +28,22 @@ Buttons trigger actions and come in three weights: primary, secondary and ghost,
 | Ghost | `variant="neutral"` with `appearance="plain"` |
 
 The default `wa-button` look is a loud neutral fill and is not used. Map the `--wa-*` variables onto the tokens in `wa-theme.css` so the border of a secondary button is `line-control`, not `ink`. Native buttons in the toolbar and the dock follow the Toggle and dock specs, not this one.
+
+---
+
+# DownloadMenu
+
+The Download button of the Details panel: a small secondary button with a caret that opens a menu of file formats.
+
+**Use**
+- One per panel, for the files of what is selected. A file that belongs to one section (the print plates' zip) keeps its own Download button there.
+- The server lists the formats (`cadder.studio.downloads`); the page has no list of its own.
+
+**Specs**
+- `wa-dropdown`, `top-start` (the button is at the panel's bottom): `surface` fill, 1px `line`, `radius-lg`, `shadow-pop`.
+- Item: the format's name, and under it what the file holds in `caption`, `ink-muted` ("Mesh, as printed").
+- Choosing one closes the menu; the button shows its loading state until the file is there. A failure is an error Message over the viewport, until the next download or selection.
+- Arrows move, Enter chooses, Esc closes and returns focus to the button (`wa-dropdown` does all three).
 
 **In a narrow column** a button never clips. It may shrink (`min-width: 0`, `max-width: 100%`) and its label wraps to two lines. In the inspector action bar, buttons stack full width below 240px.
 

@@ -1,6 +1,6 @@
 // Keyboard and focus check of the studio shell: presses real keys through the Chrome DevTools
 // protocol (no Playwright needed) and prints PASS or FAIL per behavior (tab order, the dock, the
-// tree with its eyes and hardware filter, the divider, the radiogroups, the Settings popover, the phone More menu).
+// tree with its eyes and hardware filter, the divider, the radiogroups, the Settings popover, the Download menu, the phone More menu).
 //
 //   cadder studio --port 8767 --no-open     (in a project, e.g. tests/fixture with PYTHONPATH=src)
 //   STUDIO_URL=http://127.0.0.1:8767/ node scripts/keyboard-check.mjs
@@ -44,6 +44,8 @@ async function open(hash, w, h, theme = "light") {
 }
 const results = [];
 const check = (name, ok, detail = "") => { results.push([ok, name, detail]); console.log(ok ? "PASS" : "FAIL", name, detail); };
+/** Wait (up to 6 s) until the page's `expression` is true: animations are slow in software rendering. */
+const until = async (expression) => { for (let i = 0; i < 40; i++) { if (await ev(expression)) return true; await sleep(150); } return false; };
 const area = () => ev("__area((()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;return e.getRootNode().host&&!e.closest?.('header')?e.getRootNode().host:e})())");
 const desc = () => ev("__d()");
 
@@ -191,6 +193,29 @@ check("settings: invalid value showed an error", err === true);
 await ev("document.querySelector('#settings-cog').click()"); await sleep(700);
 const val = await ev("document.querySelector('.settings wa-input').value");
 check("settings: invalid value reverted after close", val === "220", val);
+
+// ---- 8. the Download menu, wide and at phone width
+for (const [w, h, name] of [[1440, 900, "wide 1440"], [375, 700, "phone 375"]]) {
+  await open("#/assembly/slide/sled/cover", w, h);
+  if (w < 700) await ev("document.querySelector('.column-open button')?.click()");
+  const trigger = "document.querySelector('.panel.info .ui-download wa-button')";
+  const onItem = (text) => `document.activeElement.tagName === 'WA-DROPDOWN-ITEM' && document.activeElement.textContent.trim().startsWith('${text}')`;
+  await ev("window.__saved=[]; HTMLAnchorElement.prototype.click=function(){__saved.push(this.download)}");
+  await until(`(${trigger}?.focus(), document.activeElement === ${trigger})`);
+  await press("Enter");
+  check(`download menu: Enter opens it on the first format (${name})`, await until(onItem("STL")), await desc());
+  const inView = "(()=>{const r=document.activeElement.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&!!document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.ui-download')})()";
+  check(`download menu: it is in view, over the panel (${name})`, await until(inView));
+  await press("ArrowDown");
+  check(`download menu: ArrowDown moves (${name})`, await until(onItem("STEP")), await desc());
+  await press("Escape");
+  check(`download menu: Esc closes and returns focus (${name})`, await until(`!document.querySelector('.ui-download').open && document.activeElement === ${trigger}`), await desc());
+  await press("Enter"); await until(onItem("STL"));
+  await press("ArrowDown"); await until(onItem("STEP"));
+  await press("Enter"); await until("__saved.length > 0");
+  const saved = await ev("__saved.join()");
+  check(`download menu: Enter saves the chosen file (${name})`, saved === "cover.step", saved);
+}
 
 // ---- 6. More menu at 375
 await open("#/assembly/slide/sled/cover", 375, 700);

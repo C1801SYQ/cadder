@@ -6,10 +6,9 @@ from typing import Any
 
 from cadder import layout
 from cadder.assembly import Assembly
-from cadder.bom import bom, bom_csv
 from cadder.fem.report import fem_state
 from cadder.project import load_project
-from cadder.studio import scene
+from cadder.studio import downloads, scene
 from cadder.studio.sources import NotFoundError, source_folders, sources_hash
 
 #: what plates are laid out for: the bed (x, y), the largest print height (None: any) and the gap
@@ -45,17 +44,18 @@ class Handlers:
     def _plates_zip(self, name: str, values: Mapping[str, float], printer: Printer) -> bytes:
         return layout.plates_zip(self._layout(name, values, printer))
 
-    def _bom_csv(self, name: str, values: Mapping[str, float], path: str) -> str:
+    def _part_download(self, part_id: str, key: str) -> downloads.Download:
+        """The part as a file of the format ``key``."""
+        return downloads.part_download(self._find(part_id), key)
+
+    def _assembly_download(self, name: str, key: str, values: Mapping[str, float], path: str) -> downloads.Download:
+        """The assembly, or its sub-assembly at ``path``, as a file of the format ``key``."""
         assembly, known = self._find_assembly(name, values)
         try:
-            return bom_csv(bom(assembly.model(**known), path, self.project.ledger()))
+            model = assembly.model(**known).submodel(path)
         except KeyError as error:
-            raise NotFoundError(str(error)) from None
-
-    def _stl(self, part_id: str) -> tuple[str, bytes]:
-        """The part's print geometry as STL, and its file name."""
-        part = self._find(part_id)
-        return f"{part.name}.stl", layout.stl_bytes(layout.print_mesh(part), part.name)
+            raise NotFoundError(error.args[0]) from None
+        return downloads.assembly_download(self.project, model, path.rpartition("/")[2] or name, key)
 
     def _layout(self, name: str, values: Mapping[str, float], printer: Printer) -> layout.Layout:
         assembly, known = self._find_assembly(name, values)

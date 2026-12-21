@@ -1,12 +1,12 @@
 // The right panel: what the selection is (RFC §5.3).
 
 import { html, nothing, type TemplateResult } from "lit";
-import { bomCsvUrl, stlUrl, type ConnectionData, type NodeData, type PartInfo, type SceneData } from "./api";
+import { assemblyDownloadUrl, partDownloadUrl, type DownloadFormat, type ConnectionData, type NodeData, type PartInfo, type SceneData } from "./api";
 import { renderFem } from "./fem";
 import { renderPlates } from "./plates";
 import { label } from "./labels";
 import { walk, type Store } from "./store";
-import { badge, button, download, message } from "./ui";
+import { badge, button, downloadMenu, message } from "./ui";
 
 const mm = (value: number) => (Math.abs(value) >= 100 ? value.toFixed(1) : value.toFixed(2)).replace(/\.?0+$/, "");
 
@@ -69,9 +69,10 @@ function renderAssembly(store: Store, scene: SceneData, node: NodeData): Info {
     </table>
     ${node.path === "" && store.view.type === "assembly" ? renderPlates(store) : nothing}
   `;
+  const name = store.view.type === "assembly" ? store.view.name : "";
   const actions =
     store.view.type === "assembly"
-      ? download("Download BOM (CSV)", bomCsvUrl(store.view.name, store.values, node.path), { small: true })
+      ? renderDownloads(store, "assembly", (key) => assemblyDownloadUrl(name, key, store.values, node.path))
       : nothing;
   return { body, actions };
 }
@@ -122,8 +123,14 @@ function renderPart(store: Store, scene: SceneData, node: NodeData, part: PartIn
   const actions = html`${store.view.type === "assembly"
       ? button("Show on its own", { small: true, onClick: () => store.show({ type: "part", id: node.part! }) })
       : nothing}
-    ${download("Download STL", stlUrl(node.part!), { small: true, title: "Its geometry as printed (print pose)" })}`;
+    ${renderDownloads(store, "part", (key) => partDownloadUrl(node.part!, key))}`;
   return { body, actions };
+}
+
+/** The Download menu: the formats the server offers for a part or an assembly. */
+function renderDownloads(store: Store, of: "part" | "assembly", url: (key: string) => string): TemplateResult {
+  const items = (store.project?.downloads[of] ?? []).map((format: DownloadFormat) => ({ label: format.label, hint: format.hint, url: url(format.key) }));
+  return downloadMenu(items, items.some((item) => store.downloading.has(item.url)), (chosen) => void store.download(chosen));
 }
 
 function renderConnections(node: NodeData, connections: ConnectionData[]): TemplateResult {
