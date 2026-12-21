@@ -8,6 +8,7 @@ from typing import Any
 
 from cadder.diff.assembly import AssemblyChange, compare_assemblies
 from cadder.diff.compare import PartChange, compare_snapshots
+from cadder.diff.report import report_data
 from cadder.diff.snapshot import BuildConfig, Snapshot, take_snapshot
 from cadder.diff.source import SourceLayout, collect
 from cadder.project import Project
@@ -39,8 +40,6 @@ class DiffResult:
 
     def report_data(self) -> dict[str, Any]:
         """Everything the Changes view shows, with meshes (:func:`cadder.diff.report.report_data`)."""
-        from cadder.diff.report import report_data
-
         return report_data(self.before, self.after, self.parts, self.assemblies, self.source)
 
 

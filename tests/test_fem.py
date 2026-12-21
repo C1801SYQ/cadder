@@ -4,6 +4,7 @@ import _thread
 import dataclasses
 import json
 import math
+import multiprocessing
 import os
 import re
 import signal
@@ -18,7 +19,7 @@ from demo.project import LIBRARY
 from beams import LOAD_N, H, L, W, pinned_beam_spec
 from cadder.cad import cube, cylinder, export
 from cadder.cli import stopped_by_signals
-from cadder.fem import ccx, pool, solve
+from cadder.fem import ccx, pool, solve, verdicts
 from cadder.fem.applied import SpecError, force_on_region, moment_on_region, net_force, rigid_load
 from cadder.fem.ccx import (
     Body,
@@ -47,8 +48,21 @@ from cadder.fem.evaluate import (
 )
 from cadder.fem.mesh import Mesh, TriFace, cover_region, covered_weights, read_msh
 from cadder.fem.report import fem_state, file_hash, mark_geometry, markdown, spec_hash, status_lines
-from cadder.fem.runner import FemResult, RunOptions, analyze, ccx_limit, criterion_key
-from cadder.fem.solve import map_contact, proportional, update_contact
+from cadder.fem.runner import (
+    GRADING,
+    MAX_FAR_SIZE,
+    FemResult,
+    RunOptions,
+    _excluded_nodes,
+    _held_cylinders,
+    _nearest_patch,
+    _patch_edges,
+    _size_field,
+    analyze,
+    ccx_limit,
+    criterion_key,
+)
+from cadder.fem.solve import Solved, map_contact, proportional, update_contact
 from cadder.fem.stl import clean_stl
 from cadder.part import (
     Acceleration,
@@ -697,14 +711,14 @@ def test_bearing_load_weights_faces_by_the_cosine_of_their_angle():
 
 def test_status_lines_flag_stale_and_missing_checks(tmp_path):
     part = beam_part((0, 0, 1))
-    verdicts = tmp_path / "verdicts.toml"
-    assert "never checked" in status_lines(["beam"], {"beam": part}, verdicts, False)[0]
+    verdicts_file = tmp_path / "verdicts.toml"
+    assert "never checked" in status_lines(["beam"], {"beam": part}, verdicts_file, False)[0]
     entry = f'[beam]\nverdict = "PASS"\ndate = "2026-01-01"\ngeometry = "x"\nspec = "{spec_hash(part)}"\n'
-    verdicts.write_text(entry)
-    assert "PASS (2026-01-01)" in status_lines(["beam"], {"beam": part}, verdicts, False)[0]
-    verdicts.write_text(entry.replace(spec_hash(part), "old"))
-    assert "STALE (spec changed" in status_lines(["beam"], {"beam": part}, verdicts, False)[0]
-    assert "no material or FEM data" in status_lines(["other"], {}, verdicts, False)[0]
+    verdicts_file.write_text(entry)
+    assert "PASS (2026-01-01)" in status_lines(["beam"], {"beam": part}, verdicts_file, False)[0]
+    verdicts_file.write_text(entry.replace(spec_hash(part), "old"))
+    assert "STALE (spec changed" in status_lines(["beam"], {"beam": part}, verdicts_file, False)[0]
+    assert "no material or FEM data" in status_lines(["other"], {}, verdicts_file, False)[0]
 
 
 def _result_folder(folder, part, stl_text="solid beam"):
@@ -717,19 +731,19 @@ def _result_folder(folder, part, stl_text="solid beam"):
 
 def test_fem_state_gives_the_verdict_the_result_and_what_is_stale(tmp_path):
     part = beam_part((0, 0, 1))
-    verdicts, results = tmp_path / "verdicts.toml", tmp_path / "results"
-    state = fem_state(part, {"beam": part}, verdicts, results)
+    verdicts_file, results = tmp_path / "verdicts.toml", tmp_path / "results"
+    state = fem_state(part, {"beam": part}, verdicts_file, results)
     assert (state["checked_as"], state["unchecked"], state["verdict"], state["result"]) == ("beam", None, None, None)
     _result_folder(results / "beam", part)
     geometry = file_hash(results / "beam" / "part.stl")
-    verdicts.write_text(f'[beam]\nverdict = "PASS"\ndate = "2026-01-01"\ngeometry = "{geometry}"\nspec = "old"\n')
-    state = fem_state(part, {"beam": part}, verdicts, results)
+    verdicts_file.write_text(f'[beam]\nverdict = "PASS"\ndate = "2026-01-01"\ngeometry = "{geometry}"\nspec = "old"\n')
+    state = fem_state(part, {"beam": part}, verdicts_file, results)
     assert state["verdict"] == {"verdict": "PASS", "date": "2026-01-01", "geometry": geometry, "stale": ["spec"]}
     assert state["result"]["status"] == "PASS" and state["result"]["stale"] == []
     assert state["result"]["report"] is False and state["geometry_checked"] is False
     marked = mark_geometry(state, "other")
     assert marked["verdict"]["stale"] == ["spec", "geometry"] and marked["result"]["stale"] == ["geometry"]
-    assert mark_geometry(fem_state(part, {"beam": part}, verdicts, results), geometry)["result"]["stale"] == []
+    assert mark_geometry(fem_state(part, {"beam": part}, verdicts_file, results), geometry)["result"]["stale"] == []
 
 
 def test_fem_state_of_a_mirror_image_is_its_originals(tmp_path):
@@ -744,19 +758,11 @@ def test_fem_state_of_a_mirror_image_is_its_originals(tmp_path):
 
 def _record_many(path: str, start: int) -> None:
     """Record 20 entries (in a separate process: parallel `cadder fem` runs)."""
-    from pathlib import Path
-
-    from cadder.fem import verdicts
-
     for i in range(start, start + 20):
         verdicts.record(Path(path), f"part_{i:03}", {"verdict": "PASS"})
 
 
 def test_parallel_runs_keep_every_verdict(tmp_path):
-    import multiprocessing
-
-    from cadder.fem import verdicts
-
     path = tmp_path / "fem" / "verdicts.toml"
     context = multiprocessing.get_context("spawn")
     workers = [context.Process(target=_record_many, args=(str(path), 20 * k)) for k in range(4)]
@@ -769,10 +775,6 @@ def test_parallel_runs_keep_every_verdict(tmp_path):
 
 
 def test_a_large_part_sets_its_own_mesh_size():
-    import dataclasses
-
-    from cadder.fem.runner import GRADING, MAX_FAR_SIZE, RunOptions, _size_field
-
     part = beam_part((0, 0, 1))
     assert part.fem is not None
     default = _size_field(part.fem, None, 2000, RunOptions())
@@ -787,9 +789,6 @@ def test_a_large_part_sets_its_own_mesh_size():
 
 
 def test_a_push_only_patch_is_its_contact_for_the_edge_exclusion():
-    from cadder.fem.runner import _patch_edges
-    from cadder.fem.solve import Solved
-
     mesh, region = _plate_mesh(), Box((-1, -1, -1), (11, 11, 1), facing=(0, 0, 1))
     base = Support("base", region, "", constrain=(False, False, True), pushes=(0, 0, -1))
     spec = FemSpec((LoadCase("a", "", (), "test"),), (base,))
@@ -809,9 +808,6 @@ def test_strength_is_not_judged_inside_or_next_to_a_held_cylinder():
     """A pin seat holds a hole all round: the nodes in the material behind it are far from the
     patch's outline (the hole's rims) but next to the held surface, so they aren't judged, and the
     distance to it is measured to the cylinder's whole surface."""
-    from cadder.fem.runner import _excluded_nodes, _held_cylinders, _nearest_patch, _patch_edges
-    from cadder.fem.solve import Solved
-
     plate = _plate_mesh()
     inside, below, away = 98, 99, 100  # not on a face: inside the material
     mesh = Mesh(

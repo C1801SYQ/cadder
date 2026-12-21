@@ -203,7 +203,7 @@ def draw(
     ``docs`` extra)."""
     if not arrows and not letters:
         return pixels
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415 - needs an extra (docs or photo)
 
     image = Image.fromarray(pixels)
     layer = Image.new("RGBA", (image.width * _SCALE, image.height * _SCALE), (0, 0, 0, 0))

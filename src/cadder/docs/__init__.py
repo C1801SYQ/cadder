@@ -14,6 +14,6 @@ if TYPE_CHECKING:
 
 def setup(app: Sphinx) -> dict[str, object]:
     """The Sphinx extension (``extensions = ["cadder.docs"]``)."""
-    from cadder.docs import extension
+    from cadder.docs import extension  # noqa: PLC0415 - needs the docs extra
 
     return extension.setup(app)

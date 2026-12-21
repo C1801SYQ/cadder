@@ -7,6 +7,7 @@ before (#41), so they are OpenSCAD's: boxy shapes agree to rounding, round ones 
 
 import json
 import math
+import time
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +17,8 @@ import numpy as np
 import pytest
 
 from cadder.cad import _occt
+from cadder.fem.stl import read_triangles
+from cadder.hardware.vslot import SKETCH_DIR
 
 Build = Callable[[ModuleType], object]
 #: case group → case name → (volume or area, low corner, high corner); colors: name → palette keys
@@ -234,8 +237,6 @@ def test_fn_is_deprecated_on_the_occt_backend() -> None:
 
 def test_an_oversized_difference_of_many_tools_is_one_fast_operation() -> None:
     """256 holes cut at once (sequential cuts took minutes): well under the time of a test run."""
-    import time
-
     plate = _occt.cube([200, 200, 5])
     holes = [_occt.cylinder(d=5.4, h=7).translate([6 + x * 12, 6 + y * 12, -1]) for x in range(16) for y in range(16)]
     start = time.perf_counter()
@@ -245,8 +246,6 @@ def test_an_oversized_difference_of_many_tools_is_one_fast_operation() -> None:
 
 
 def test_stl_export_is_ascii_and_matches_the_mesh(tmp_path) -> None:
-    from cadder.fem.stl import read_triangles
-
     solid = _occt.cube([10, 10, 10]) - _occt.cylinder(d=4, h=30, center=True).translate([5, 5, 5])
     target = tmp_path / "part.stl"
     _occt.export(solid, str(target))
@@ -256,8 +255,6 @@ def test_stl_export_is_ascii_and_matches_the_mesh(tmp_path) -> None:
 
 
 def test_svg_sketches_agree(tmp_path) -> None:
-    from cadder.hardware.vslot import SKETCH_DIR
-
     area_a, low_a, high_a = reference("svg", "vslot_2020.svg")
     area_b, low_b, high_b = outline_area(_occt.osimport(str(SKETCH_DIR / "vslot_2020.svg")))
     assert area_b == pytest.approx(area_a, rel=2e-3)

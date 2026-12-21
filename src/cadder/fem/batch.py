@@ -13,6 +13,8 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from cadder.cli import fem_summaries
+from cadder.diff.run import run_diff
 from cadder.fem import pool
 from cadder.fem.summary import elapsed_text
 from cadder.project import Project
@@ -27,8 +29,6 @@ VALUED = ("--changed-since",)
 
 def stale_names(project: Project, check_geometry: bool = True) -> list[str]:
     """The parts and bonded checks with no recorded result or an out-of-date one."""
-    from cadder.cli import fem_summaries
-
     rows = fem_summaries(project, [], True, project.path("fem"), check_geometry)
     return [str(row["name"]) for row in rows]
 
@@ -36,8 +36,6 @@ def stale_names(project: Project, check_geometry: bool = True) -> list[str]:
 def changed_names(project: Project, revision: str) -> list[str]:
     """The checkable parts whose geometry changed (or that were added) between git ``revision`` and
     the working tree, and the bonded checks with such a member. A mirror image counts for its original."""
-    from cadder.diff.run import run_diff
-
     result = run_diff(project, revision, "WORKTREE", project.path("build") / "diff")
     changed = {c.name for c in result.parts if c.status.value in ("changed", "added")}
     parts = project.material_parts()

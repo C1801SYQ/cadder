@@ -6,8 +6,6 @@ assembly's instances share the shape of their part (one B-rep in the file, howev
 placements), and every part and instance carries its name.
 """
 
-from __future__ import annotations
-
 import contextlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -19,6 +17,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import Sequence_TDF_Label
 from OCP.gp import gp_Trsf
 from OCP.IFSelect import IFSelect_RetDone
+from OCP.Message import Message
 from OCP.Quantity import Quantity_Color, Quantity_TOC_sRGB
 from OCP.STEPCAFControl import STEPCAFControl_Reader, STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_AsIs
@@ -39,8 +38,6 @@ from cadder.types import Matrix
 @contextlib.contextmanager
 def _quiet() -> Iterator[None]:
     """Keep OpenCASCADE's transfer statistics off standard output."""
-    from OCP.Message import Message
-
     messenger = Message.DefaultMessenger_s()
     printers = list(messenger.Printers())
     messenger.ChangePrinters().Clear()

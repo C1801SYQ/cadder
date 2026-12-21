@@ -18,8 +18,6 @@
   other than FreeCAD's are not kept.
 """
 
-from __future__ import annotations
-
 import copy
 import dataclasses
 import math
@@ -121,9 +119,9 @@ def import_sketch(doc: Any, path: str | FilePath) -> tuple[Any, list[Diagnostic]
 
 def build(sketch: Any, varset: Any, data: SketchData, *, label: str) -> None:
     """Fill a new sketch (and VarSet) from imported data."""
-    import Part  # FreeCAD's modules: only here, so the rest runs without FreeCAD
-    import Sketcher
-    from FreeCAD import Vector
+    import Part  # noqa: PLC0415 - FreeCAD's own module: the rest runs without FreeCAD
+    import Sketcher  # noqa: PLC0415 - FreeCAD's own module: the rest runs without FreeCAD
+    from FreeCAD import Vector  # noqa: PLC0415 - FreeCAD's own module: the rest runs without FreeCAD
 
     sketch.Label = label
     if varset is not None and data.varsets:
@@ -171,7 +169,7 @@ def _store_formulas(kept: Kept, prefix: str, owner: Any) -> None:
 
 def _is_freecad_unit(name: str) -> bool:
     """Whether FreeCAD's expression parser reads ``name`` as a unit or a constant (D9)."""
-    from FreeCAD import Units
+    from FreeCAD import Units  # noqa: PLC0415 - FreeCAD's own module: the rest runs without FreeCAD
 
     try:
         Units.Quantity(name)

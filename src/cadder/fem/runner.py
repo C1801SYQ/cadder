@@ -1218,8 +1218,8 @@ def run_checks(
     (of ``bonded``), write reports, ``run.log`` and the verdicts file, and end each with its
     summary. With ``verbose`` the solver log goes to ``log`` as well as to ``run.log``; without it
     ``log`` gets only the summary."""
-    from cadder.fem.quick import quick_refusal
-    from cadder.fem.report import geometry_hash, markdown, update_verdicts
+    from cadder.fem.quick import quick_refusal  # noqa: PLC0415 - circular: it imports this module
+    from cadder.fem.report import geometry_hash, markdown, update_verdicts  # noqa: PLC0415 - circular: it imports this module
 
     bonded = bonded or {}
     unknown = [n for n in names if n not in parts and n not in bonded]

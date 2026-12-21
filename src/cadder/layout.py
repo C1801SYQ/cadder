@@ -12,8 +12,6 @@ STL holds the parts as separate bodies (no union, RFC §4.8)::
 Used by ``cadder plates`` and the studio's downloads.
 """
 
-from __future__ import annotations
-
 import io
 import math
 import struct

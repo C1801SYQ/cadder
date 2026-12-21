@@ -29,14 +29,17 @@ import contextlib
 import importlib.util
 import json
 import threading
+import webbrowser
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from watchfiles import awatch
 
 from cadder.diff import source
 from cadder.diff.snapshot import WORKTREE
@@ -44,7 +47,7 @@ from cadder.fem.report import current_geometry_hash, mark_geometry
 from cadder.layout import parse_bed
 from cadder.studio.diffjob import DiffJob
 from cadder.studio.femjob import FemJob
-from cadder.studio.worker import NotFoundError, Worker, WorkerError, source_folders, sources_hash
+from cadder.studio.worker import SOURCE_SUFFIXES, NotFoundError, Worker, WorkerError, source_folders, sources_hash
 
 #: The built front end (``make studio``; not committed)
 STATIC_DIR = Path(__file__).parent / "static"
@@ -257,10 +260,6 @@ def _download(data: bytes, filename: str, media_type: str) -> Response:
 
 async def _watch(state: _State) -> None:
     """Flag a source change (the page polls ``/api/status``)."""
-    from watchfiles import awatch
-
-    from cadder.studio.worker import SOURCE_SUFFIXES
-
     folders = [str(folder) for folder in state.folders if folder.is_dir()]
 
     def relevant(_: object, path: str) -> bool:
@@ -274,10 +273,6 @@ async def _watch(state: _State) -> None:
 
 def run(spec: str, root: Path, source_dirs: tuple[str, ...], port: int, open_browser: bool) -> None:
     """Serve the studio on 127.0.0.1:``port`` until interrupted."""
-    import webbrowser
-
-    import uvicorn
-
     if not (STATIC_DIR / "index.html").is_file():
         raise SystemExit(
             "cadder studio's front end isn't built: run `make studio` in the cadder checkout (needs Node.js)"

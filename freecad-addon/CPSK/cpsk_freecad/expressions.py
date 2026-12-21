@@ -10,8 +10,6 @@ References are resolved by a callback that turns a FreeCAD object path into a CP
 Anything CPSK 0.1 cannot express raises :class:`UnsupportedExpressionError`.
 """
 
-from __future__ import annotations
-
 import math
 import re
 from collections.abc import Callable

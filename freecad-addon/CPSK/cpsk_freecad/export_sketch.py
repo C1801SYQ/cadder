@@ -23,8 +23,6 @@ without FreeCAD; :func:`export_sketch` snapshots a live sketch and writes the fi
 The document is written in millimetres and degrees (D8).
 """
 
-from __future__ import annotations
-
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass

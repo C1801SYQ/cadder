@@ -1,7 +1,5 @@
 """Compiling CPSK documents into sketches: structure, references, nesting, formulas."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -143,7 +141,7 @@ class _Evaluator:
     """Evaluates named formulas on demand, following their references and finding cycles."""
 
     def __init__(
-        self, reader: _Reader, named: Mapping[str, _RawConstraint], valued: Mapping[str, _RawConstraint]
+        self, reader: "_Reader", named: Mapping[str, _RawConstraint], valued: Mapping[str, _RawConstraint]
     ) -> None:
         self.reader = reader
         self.named = named

@@ -1,6 +1,8 @@
 """The geometry API (``cadder.cad``): only the backend modules import the geometry library."""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -47,9 +49,6 @@ def test_a_solid_has_the_size_and_position_of_its_bounding_box() -> None:
 def test_importing_the_occt_backend_emits_no_lib3mf_deprecation_warning() -> None:
     """build123d's import of lib3mf warns about ctypes' ``_pack_`` on Python 3.14, which hides
     real warnings; its import silences exactly that (it happens at the first solid)."""
-    import subprocess
-    import sys
-
     code = (
         "import warnings\n"
         "warnings.simplefilter('always')\n"

@@ -29,20 +29,21 @@ mesh (centered on its bounding box) in place.
 
 import itertools
 import json
+import os
 import re
+import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from functools import reduce
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
+from cadder.cad import Solid, export
 from cadder.freecad.model import Component, FreeCadAssembly
-
-if TYPE_CHECKING:
-    from cadder.cad import Solid
+from cadder.tools import find_tool
 
 Rotation = tuple[tuple[int, ...], ...]
 
@@ -154,8 +155,6 @@ def export_assembly(
 
     The shapes are BREP files (exact solids; a :class:`~cadder.cad.BooleanError` if OpenCASCADE
     cannot build one), or STL meshes with ``brep=False``."""
-    from cadder.cad import export
-
     components, bodies, joints = assembly.resolve()
     folder = out_dir / assembly.name
     shape_dir = folder / ("brep" if brep else "stl")
@@ -228,8 +227,6 @@ def _export_placed(
     brep: bool,
 ) -> None:
     """One file (BREP or STL) per ``shape`` of the components with a placement, in the shape's own frame."""
-    from cadder.cad import export
-
     by_shape: dict[str, list[Component]] = {}
     for c in components:
         by_shape.setdefault(c.shape or c.name, []).append(c)
@@ -250,11 +247,6 @@ BUILD_SCRIPT = "cadder_fcstd_build.py"
 
 def build_assembly(manifest: Path, log: Callable[[str], None] = print) -> Path:
     """Build the ``.FCStd`` from a manifest with FreeCAD's command-line binary; returns it."""
-    import os
-    import subprocess
-
-    from cadder.tools import find_tool
-
     freecadcmd = find_tool("freecadcmd")
     builder = Path(__file__).with_name(BUILD_SCRIPT)
     env = {**os.environ, "CADDER_FREECAD_MANIFEST": str(manifest.resolve())}

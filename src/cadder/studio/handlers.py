@@ -7,6 +7,7 @@ from typing import Any
 from cadder import layout
 from cadder.assembly.model import Assembly
 from cadder.bom import bom, bom_csv
+from cadder.fem.report import fem_state
 from cadder.project import load_project
 from cadder.studio import scene
 from cadder.studio.worker import NotFoundError, source_folders, sources_hash
@@ -75,8 +76,6 @@ class Handlers:
 
     def _fem(self, part_id: str) -> dict[str, object]:
         """The part's FEM state (:func:`cadder.fem.report.fem_state`; the geometry not compared)."""
-        from cadder.fem.report import fem_state
-
         project = self.project
         return fem_state(self._find(part_id), project.parts(), project.verdicts, project.path("fem"))
 

@@ -7,6 +7,6 @@ image (``crop``, ``edges``, ``holes``, ``point``), record the results in a featu
 them by drawing it back onto the photo (``overlay``, ``table``). Photos without a target can
 still be cropped and measured in pixels.
 
-Needs the ``photo`` extra (OpenCV, Pillow, pillow-heif); the modules import it lazily, so the
-rest of cadder works without it.
+Needs the ``photo`` extra (OpenCV, Pillow, pillow-heif). :mod:`cadder.photo.cli` imports the other
+modules only when a command runs, so the rest of cadder works without it.
 """

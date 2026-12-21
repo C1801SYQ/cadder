@@ -45,7 +45,7 @@ def export_stls(
 ) -> list[Path]:
     """Export the project's parts as STL (default: all printed ones); returns the paths."""
 
-    from cadder import cad
+    from cadder import cad  # noqa: PLC0415 - loads OpenCASCADE (0.5 s), and the CLI imports this module
 
     project.check_design()
     parts = project.parts()
@@ -73,7 +73,7 @@ def render_pngs(
     ``INSPECT_VIEWS`` (``<renders>/inspect/<name>_<view>.png``) for checking a change from
     all sides.
     """
-    from cadder.render_vtk import render_png
+    from cadder.render_vtk import render_png  # noqa: PLC0415 - loads numpy, and the CLI imports this module
 
     out_dir = out_dir or project.path("renders")
     views: dict[str, tuple[float, float, float] | None]

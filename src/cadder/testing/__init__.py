@@ -16,7 +16,7 @@ import manifold3d
 import numpy as np
 from numpy.typing import NDArray
 
-from cadder.cad._mesh import component_labels
+from cadder.cad._mesh import MESH_TOLERANCE, component_labels, without_skins
 
 if TYPE_CHECKING:
     from cadder.cad import Solid
@@ -119,7 +119,6 @@ def _shared(a: _Mesh, b: _Mesh) -> float:
     """The volume two solids share; solids whose boxes don't meet are not intersected."""
     if np.any(a.low >= b.high) or np.any(b.low >= a.high):
         return 0.0
-    from cadder.cad._mesh import MESH_TOLERANCE, without_skins  # (importing cadder.cad picks the backend)
 
     # without the slivers between the facets of surfaces that coincide, as `a & b` drops them
     return float(without_skins(a.manifold ^ b.manifold, MESH_TOLERANCE).volume())

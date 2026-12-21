@@ -30,12 +30,15 @@ A project adds its own commands (``Project.commands``). The CLI is a Typer app.
 
 import contextlib
 import functools
+import http.server
 import json
 import signal
 import sys
 import tempfile
 import threading
+import webbrowser
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -43,8 +46,13 @@ from typing import Annotated
 import typer
 
 from cadder.checks import DesignError
+from cadder.docs.build import FORMATS, build_docs
+from cadder.fem.install import install_calculix
+from cadder.photo.cli import app as photo_app
 from cadder.project import Project, find_spec, load_project
 from cadder.render import export_stls, render_pngs, select, shown
+from cadder.scaffold import run_init
+from cadder.tools import fem_tool_lines
 
 
 def reports_errors[**P](command: Callable[P, None]) -> Callable[P, None]:
@@ -208,9 +216,6 @@ def fem_status(project: Project, check_geometry: bool) -> list[str]:
 
 def serve(folder: Path, port: int) -> None:
     """Serve a report folder on localhost until interrupted, and open it in the browser."""
-    import http.server
-    import webbrowser
-
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
     with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
@@ -271,8 +276,6 @@ def diff(
         if serve_port is not None:
             serve(report.parent, serve_port)
         elif open_report:
-            import webbrowser
-
             webbrowser.open(report.as_uri())
 
 
@@ -523,9 +526,6 @@ def _fem_setup_command(
     force: Annotated[bool, typer.Option(help="Reinstall CalculiX even if it is installed.")] = False,
 ) -> None:
     """Install CalculiX (conda-forge's build) for the FEM checks and show the tools they use."""
-    from cadder.fem.install import install_calculix
-    from cadder.tools import fem_tool_lines
-
     install_calculix(force, log=typer.echo)
     typer.echo("\n".join(fem_tool_lines()))
 
@@ -617,8 +617,6 @@ def _docs_command(
     strict: Annotated[bool, typer.Option(help="Fail on a warning.")] = False,
 ) -> None:
     """Build the project's booklet from Markdown: HTML and PDF (needs the docs extra)."""
-    from cadder.docs.build import FORMATS, build_docs
-
     project: Project = ctx.obj
     project.check_design()
     wanted = [chosen.value for chosen in formats] if formats else FORMATS
@@ -821,8 +819,6 @@ def _freecad_command(
 def write_drilling(project: Project, names: Iterable[str] | None = None, out: Path | None = None) -> list[Path]:
     """Write the drilling templates of the project's boards (default: all) into ``out`` (default:
     the project's ``drilling`` folder); returns the paths."""
-    from dataclasses import replace
-
     from cadder.drilling import DrillingSheets
 
     boards = project.drilled_boards()
@@ -898,8 +894,6 @@ def make_app(project: Project, prog_name: str = "cadder") -> typer.Typer:
     for name, command in _COMMANDS:
         app.command(name)(reports_errors(command))
 
-    from cadder.photo.cli import app as photo_app  # imports OpenCV only when a command runs
-
     app.add_typer(photo_app, name="photo")
 
     if project.commands is not None:
@@ -916,8 +910,6 @@ def main() -> None:
     """Entry point of ``cadder`` / ``python -m cadder``: ``[--project SPEC] COMMAND ...``."""
     args = sys.argv[1:]
     if args[:1] == ["init"]:
-        from cadder.scaffold import run_init
-
         run_init(args[1:])
         return
     spec = None
