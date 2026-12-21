@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from cadder.assembly.bonded import BondedCheck, covering_checks
+from cadder.cad import export
 from cadder.part import Part
 
 
@@ -47,8 +48,6 @@ def export_part_stl(name: str, dest: Path, parts: Mapping[str, Part]) -> None:
     build it): a mesh boolean of coarse facets leaves needles and steps where
     curved surfaces coincide, which the mesher then has to resolve.
     """
-    from cadder.cad import export
-
     export(_get(name, parts).analysis_geometry().exact(), str(dest))
 
 

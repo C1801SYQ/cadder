@@ -59,6 +59,21 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
   The length limit does not apply to the function a decorator or factory builds and returns,
   when there is little code outside it.
+- **Imports go at the top of the module.** A local import (inside a function or method) is an
+  explicit decision with a good reason, one of:
+  - it is slow to load and most runs don't need it (OpenCASCADE, VTK, the PDF writers): a
+    performance optimization, so measure it (`python -X importtime`); a few milliseconds are no
+    reason;
+  - it comes with an optional extra, or exists only in some environments (FreeCAD's modules),
+    and the rest of the module works without it;
+  - it would be circular, and the cycle can't reasonably be broken by moving code.
+
+  Say which on its line: `# noqa: PLC0415 - circular: it imports this module`. Two exemptions
+  are in `pyproject.toml` instead: the command-line modules (`cadder.cli`, `cadder.photo.cli`),
+  where each command imports what it runs if that is slow or needs an extra, and the
+  libraries in `banned-module-level-imports`, which are always imported locally. Tests follow the
+  rule too. Imports under a module-level `if TYPE_CHECKING:` or `try:` are not local. Enforced by
+  ruff (PLC0415, TID253).
 - Don't give a local variable or parameter the name of something at module level (an import,
   function, class or variable). Pytest fixtures requested as parameters are the exception.
 - **Prefer polymorphism to type checks.** Behavior that depends on an object's class, or
@@ -120,6 +135,10 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 - All code must pass type checking with `mypy` in strict mode (`make typecheck`, part of
   `make check`). Annotate all new functions and public attributes.
+- No `from __future__ import annotations`: no Python we support needs it, as annotations are lazy
+  in Python 3.14. Forward references need no quotes either, except in the code that also runs on
+  FreeCAD's Python 3.11 (`cpsk_core`, the FreeCAD addon): quote them there
+  (`-> "Element | None"`). Enforced by ruff (TID251; F821 for a missing quote).
 - Follow PEP 604 (`X | Y` unions) and PEP 673 (`Self`).
 - Use `collections.abc` for generic collection types over deprecated `typing` types.
 - Prefer structural typing (duck typing) such as `Protocol`s over strict inheritance,

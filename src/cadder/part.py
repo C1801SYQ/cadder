@@ -24,10 +24,12 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar, Literal, Self
+from typing import ClassVar, Literal, Self
 
 import numpy as np
 
+from cadder import cad
+from cadder.cad import Solid
 from cadder.component import Component, transform_handles
 from cadder.geometry import lever_couple
 from cadder.handles import compose, mirror_matrix
@@ -37,9 +39,6 @@ from cadder.naming import CUST, VEND, BomInfo, check_ipn, humanize, slug
 from cadder.outlines import Outline, sheet_outline
 from cadder.regions import Cylinder, Region
 from cadder.types import Axes, Frame, Matrix, Vec3
-
-if TYPE_CHECKING:
-    from cadder.cad import Solid
 
 #: The solid of every part built so far: equal parts (the screws of one size, however many instances
 #: an assembly has) are one solid, built and meshed once
@@ -588,7 +587,6 @@ class Part(Component):
         longest side of the piece, long point to long point."""
         if not self.kind.cut:
             raise ValueError(f"part {self.name} is {self.kind}, not cut: it is on no cut list")
-        from cadder import cad
 
         size_x, size_y, size_z = (float(v) for v in cad.exact_size(self.print_solid()))
         small, middle, large = sorted((size_x, size_y, size_z))

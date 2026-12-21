@@ -78,16 +78,29 @@ per-file-target-version = { "src/cpsk_core/**" = "py311", "tests/test_cpsk_core.
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF", "TID"]
+extend-select = ["PLC0415"]  # no local imports (CODING_STANDARDS.md §2); an exception says why
 ignore = [
     "RUF001", "RUF002", "RUF003",  # ×, –, → and box-drawing characters in docstrings/comments
 ]
 
 # cadder is a framework: it never imports a project (its tests use their own fixture project)
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "not needed: annotations are lazy in Python 3.14 (quote forward references in 3.11 code)"
 "plotzker".msg = "cadder must not depend on a project"
 "build123d".msg = "import geometry from cadder.cad: its backend modules are the only ones that import build123d"
 
+# slow to load (VTK 1 s, the PDF writers 0.35 s) and used by few commands: always imported in the
+# function that uses them (TID253 refuses them at the top, PLC0415 lets them be local)
+[tool.ruff.lint.flake8-tidy-imports]
+banned-module-level-imports = ["reportlab", "svglib", "vtk"]
+
 [tool.ruff.lint.per-file-ignores]
+# each command imports what it runs: `cadder --help` and the light commands start without
+# OpenCASCADE, and the ones of an extra that is not installed fail alone
+"src/cadder/cli.py" = ["PLC0415"]
+"src/cadder/photo/cli.py" = ["PLC0415"]
+"src/cadder/fem/viz_render.py" = ["TID253"]  # a script of its own that only draws with VTK
+"tests/test_illustrate.py" = ["TID253"]
 "src/cadder/cad/_b3d.py" = ["TID251"]  # the lazy import of it
 "src/cadder/cad/_occt.py" = ["TID251"]  # the backend itself
 "src/cadder/cad/_occt_step.py" = ["TID251"]  # its STEP files

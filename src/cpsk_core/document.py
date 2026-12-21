@@ -6,8 +6,6 @@ writer produces the canonical layout described in :meth:`Document.write`. The co
 (:mod:`cpsk_core.reader`) turns a document into a :class:`cpsk_core.model.Sketch`.
 """
 
-from __future__ import annotations
-
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -48,7 +46,7 @@ class Element:
 
     name: str
     attrs: dict[QName, str] = field(default_factory=dict)
-    children: list[Node] = field(default_factory=list)
+    children: list["Node"] = field(default_factory=list)
     text: str = ""
     namespace: str | None = NAMESPACE
     line: int | None = None
@@ -70,24 +68,24 @@ class Element:
         else:
             self.attrs[(None, name)] = value
 
-    def elements(self, name: str | None = None) -> Iterator[Element]:
+    def elements(self, name: str | None = None) -> Iterator["Element"]:
         """The CPSK child elements, optionally only those called ``name``."""
         for child in self.children:
             if isinstance(child, Element) and child.ours and (name is None or child.name == name):
                 yield child
 
-    def descendants(self) -> Iterator[Element]:
+    def descendants(self) -> Iterator["Element"]:
         """Every element below this one, extensions included, in document order."""
         for child in self.children:
             if isinstance(child, Element):
                 yield child
                 yield from child.descendants()
 
-    def first(self, name: str) -> Element | None:
+    def first(self, name: str) -> "Element | None":
         """The first CPSK child element called ``name``."""
         return next(self.elements(name), None)
 
-    def append(self, child: Element) -> Element:
+    def append(self, child: "Element") -> "Element":
         """Add a child at the end; returns it."""
         self.children.append(child)
         return child
@@ -110,7 +108,7 @@ class Document:
     """Namespace URI → prefix, as declared in the source; used when writing extensions."""
 
     @classmethod
-    def new(cls, *, version: str = "0.1", unit_length: str | None = None, unit_angle: str | None = None) -> Document:
+    def new(cls, *, version: str = "0.1", unit_length: str | None = None, unit_angle: str | None = None) -> "Document":
         """An empty document."""
         root = Element("sketch")
         root.set("version", version)

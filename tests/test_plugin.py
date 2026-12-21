@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from cadder.cad import cube
+from cadder.handles import Handle, handle
 from cadder.part import Part
 from cadder.testing.code_rules import shadowing, shadowing_offenders
 
@@ -103,9 +105,6 @@ def test_the_shadowing_scan_allows_fixtures_and_globals() -> None:
 
 
 def test_print_handles_are_in_the_output_orientation() -> None:
-    from cadder.cad import cube
-    from cadder.handles import Handle, handle
-
     part = Part(
         name="lying",
         description="Modeled standing, printed on its side",

@@ -83,9 +83,7 @@ def _solve_cpsk(path: Path, params: Mapping[str, float | str], strict: bool) -> 
     The importer reads its file only when the geometry is evaluated, so the SVG must outlive
     this call: it is kept in the system temporary folder under a hash of its content.
     """
-    # Imported here, not at module level: only parts built from a .cpsk sketch need the solver
-    # and its native extension (planegcs).
-    from cadder import cpsk
+    from cadder import cpsk  # noqa: PLC0415 - loads a native solver (planegcs) only .cpsk sketches need
 
     sketch = cpsk.load(path, params)
     solved = cpsk.solve(sketch, strict=strict)

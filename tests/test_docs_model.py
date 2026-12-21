@@ -1,6 +1,7 @@
 """What a booklet derives from the model (``cadder.docs``): units, letters, the way things go in,
 and the values in its text."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -113,8 +114,6 @@ def test_a_parameter_is_read_from_the_projects_module() -> None:
 
 
 def test_the_parameters_module_is_the_projects_params_file_by_default(tmp_path: Path) -> None:
-    from dataclasses import replace
-
     project = replace(PROJECT, params_file="src/demo/params.py", root=tmp_path)
     assert parameter(project, DocsConfig(), "SLIDE.travel") == "80"
 

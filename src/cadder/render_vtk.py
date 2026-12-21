@@ -10,8 +10,6 @@ Faces are shaded here (:func:`shade`), not by VTK's lights, so that each stays c
 color from every view. Transparent faces (alpha below 1) are blended by depth peeling.
 """
 
-from __future__ import annotations
-
 import math
 from collections.abc import Sequence
 from pathlib import Path

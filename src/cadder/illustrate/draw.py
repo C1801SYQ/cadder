@@ -1,7 +1,5 @@
 """Drawing pieces with VTK: cadder's shading, the parts' sharp edges, a transparent background."""
 
-from __future__ import annotations
-
 import math
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager

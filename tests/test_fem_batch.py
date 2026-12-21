@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from cadder import cli
 from cadder.cli import make_app
+from cadder.diff.compare import PartChange, Status
 from cadder.fem import batch, verdicts
 
 #: A stand-in for ``cadder fem NAME``: records a verdict many times, the way concurrent runs do.
@@ -56,9 +57,6 @@ def test_stale_means_no_result_or_an_out_of_date_one(project):
 
 
 def test_changed_since_names_the_checkable_parts_and_bonded_checks_that_changed(project, monkeypatch):
-    from cadder.diff import run as diff_run
-    from cadder.diff.compare import PartChange, Status
-
     def changes(*names):
         def fake(_project, _a, _b, _out):
             parts = [PartChange(n, Status.CHANGED) for n in names] + [PartChange("tag", Status.UNCHANGED)]
@@ -66,11 +64,11 @@ def test_changed_since_names_the_checkable_parts_and_bonded_checks_that_changed(
 
         return fake
 
-    monkeypatch.setattr(diff_run, "run_diff", changes("plate"))
+    monkeypatch.setattr(batch, "run_diff", changes("plate"))
     assert batch.changed_names(project, "HEAD") == ["glued_stack"]  # a member of the bonded check
-    monkeypatch.setattr(diff_run, "run_diff", changes("block", "floor"))
+    monkeypatch.setattr(batch, "run_diff", changes("block", "floor"))
     assert batch.changed_names(project, "HEAD") == ["block", "glued_stack"]
-    monkeypatch.setattr(diff_run, "run_diff", changes())
+    monkeypatch.setattr(batch, "run_diff", changes())
     assert batch.changed_names(project, "HEAD") == []
 
 

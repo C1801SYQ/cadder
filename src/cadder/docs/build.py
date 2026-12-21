@@ -12,11 +12,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cadder.docs.config import DocsConfig, load_config
+from cadder.project import Project, load_project
 
 if TYPE_CHECKING:
     from sphinx.application import Sphinx
-
-    from cadder.project import Project
 
 FORMATS = ("html", "pdf")
 THEME = Path(__file__).parent / "theme"
@@ -69,8 +68,8 @@ def _build_html(project: Project, settings: DocsConfig, source: Path, out: Path)
 
 def _run_sphinx(project: Project, settings: DocsConfig, source: Path, out: Path, scratch: Path) -> str:
     """Sphinx on ``source``, with its doctrees and static files in ``scratch``."""
-    from sphinx.application import Sphinx
-    from sphinx.util.docutils import docutils_namespace, patch_docutils
+    from sphinx.application import Sphinx  # noqa: PLC0415 - needs the docs extra
+    from sphinx.util.docutils import docutils_namespace, patch_docutils  # noqa: PLC0415 - needs the docs extra
 
     static = scratch / "static"
     static.mkdir()
@@ -112,8 +111,6 @@ def _run_sphinx(project: Project, settings: DocsConfig, source: Path, out: Path,
 def _cover(app: Sphinx, page: str, template: str, context: dict[str, object], doctree: object) -> None:
     """The title and subtitle of the cover: the front matter's, else the settings', else the
     project's name."""
-    from cadder.project import load_project
-
     settings: DocsConfig = app.config.cadder_docs
     front = app.env.metadata.get(app.config.root_doc, {})
     name = load_project(app.config.cadder_project).name

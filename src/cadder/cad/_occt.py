@@ -19,8 +19,6 @@ other ways if it is wrong, and reported as a :class:`BooleanError` if none works
 faceted in the B-rep too, up to :data:`HULL_MARGIN` outside curved surfaces.
 """
 
-from __future__ import annotations
-
 import functools
 import math
 import numbers
@@ -31,6 +29,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeIs
 
+import manifold3d
 import numpy as np
 from numpy.typing import NDArray
 from OCP.BRep import BRep_Tool
@@ -50,6 +49,8 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
+from ocpsvg.ocp import faces_from_wire_soup
+from ocpsvg.svg import wires_from_svg_document
 
 from cadder.cad import _mesh
 from cadder.cad._b3d import b3d
@@ -634,8 +635,6 @@ def _checked(
 
 def _manifold(points: NDArray[np.float64], triangles: NDArray[np.int64]) -> Any:
     """The mesh as a manifold3d solid, or ``None`` if it is not one (solids that touch along an edge)."""
-    import manifold3d
-
     solid = manifold3d.Manifold(manifold3d.Mesh64(vert_properties=points, tri_verts=triangles.astype(np.uint64)))
     return solid if solid.status() == manifold3d.Error.NoError else None
 
@@ -643,8 +642,6 @@ def _manifold(points: NDArray[np.float64], triangles: NDArray[np.int64]) -> Any:
 def _expected_solid(operation: type[BRepAlgoAPI_BuilderAlgo], first: Solid, tools: list[Solid]) -> Any:
     """The same boolean of the operands' meshes, which is robust where OpenCASCADE is not;
     ``None`` if a mesh is not a manifold."""
-    import manifold3d
-
     meshes = []
     for solid in (first, *tools):
         points, triangles, _ = _triangulate(solid.shape)
@@ -950,8 +947,6 @@ def hull(*objects: Solid | Sequence[Solid]) -> Solid:
 
 def _exact_hull(items: list[Solid]) -> Solid:
     """The B-rep of a 3D hull: the hull of the meshes of B-rep solids, as a polyhedron (coplanar triangles merged)."""
-    import manifold3d
-
     points = np.vstack([_hull_points(item.shape) for item in items])
     _, unique = np.unique(np.round(points, 6), axis=0, return_index=True)
     surface = manifold3d.Manifold.hull_points(points[unique]).to_mesh64()  # to_mesh() rounds to 32 bits
@@ -1071,14 +1066,10 @@ def _union_faces(faces: Sequence[Shape]) -> Solid:
 
 def _cross_section(shape: Shape) -> Any:
     """A sketch as Clipper's polygons."""
-    import manifold3d
-
     return manifold3d.CrossSection([np.asarray(o) for o in _outlines(shape)], manifold3d.FillRule.Positive)
 
 
 def _clipper_offset(section: Any, amount: float, round_corners: bool, chamfer: bool = False) -> Any:
-    import manifold3d
-
     join = manifold3d.JoinType.Round if round_corners else manifold3d.JoinType.Miter
     if chamfer:
         join = manifold3d.JoinType.Square  # cuts at ``amount`` from the corner, as OpenSCAD's chamfer
@@ -1224,9 +1215,6 @@ def osimport(path: str, fn: int | None = None) -> Solid:
 
 def _import_svg(path: str) -> list[Face]:
     """The areas of an SVG's elements, y up from the bottom of the viewBox."""
-    from ocpsvg.ocp import faces_from_wire_soup
-    from ocpsvg.svg import wires_from_svg_document
-
     document = wires_from_svg_document(path, metadata_factory=None)
     upward = gp_Trsf()  # SVG's y points down: y → height − y
     upward.SetValues(1, 0, 0, 0, 0, -1, 0, document.viewbox.height, 0, 0, 1, 0)
@@ -1266,7 +1254,7 @@ def exact_size(solid: Solid) -> tuple[float, float, float]:
 
 def export_step(root: StepNode, path: str) -> None:
     """Write a tree of parts and assemblies as STEP (names, face colors, placements, shared shapes)."""
-    from cadder.cad._occt_step import write_step
+    from cadder.cad._occt_step import write_step  # noqa: PLC0415 - circular: it imports this module
 
     write_step(root, path)
 
@@ -1398,8 +1386,6 @@ def _open_faces(triangles: NDArray[np.int64], owners: list[int]) -> set[int]:
 def _flat_triangles(face: Shape, nodes: NDArray[np.float64]) -> list[tuple[int, int, int]]:
     """A planar face's triangles (as indices of its mesh ``nodes``), made from the points the mesher
     put on its outlines."""
-    import manifold3d
-
     location = TopLoc_Location()
     mesh = BRep_Tool.Triangulation_s(face.wrapped, location)
     plane = BRepAdaptor_Surface(face.wrapped).Plane()

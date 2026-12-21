@@ -6,8 +6,6 @@ stored once however often it is placed, the faces' colors, and the instance path
 (``gantry/carriage/wheel_0``).
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Iterable
 from pathlib import Path
 

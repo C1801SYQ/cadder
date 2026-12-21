@@ -2,7 +2,11 @@
 subprocess)."""
 
 import json
+import shutil
 import struct
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -12,8 +16,9 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from cadder.project import load_project
-from cadder.studio import scene
+from cadder.studio import femjob, scene
 from cadder.studio.server import create_app
+from cadder.studio.worker import source_folders
 
 FIXTURE = Path(__file__).parent / "fixture"
 
@@ -116,11 +121,6 @@ def test_fem_result_files_are_served_from_the_results_folder(client, tmp_path):
 
 
 def test_fem_check_runs_the_command_and_keeps_its_output(client, monkeypatch):
-    import sys
-    import time
-
-    from cadder.studio import femjob
-
     script = "print('block:'); print('  meshing'); raise SystemExit(1)"
     monkeypatch.setattr(femjob, "fem_command", lambda spec, name: [sys.executable, "-c", script])
     assert client.get("/api/fem").json()["state"] in ("none", "finished")
@@ -170,10 +170,6 @@ def test_plates_and_downloads(client):
 
 def test_diff_between_revisions(tmp_path, monkeypatch):
     """The Changes tab's diff: a cover hole moved in the working tree, matched by node path."""
-    import shutil
-    import subprocess
-    import time
-
     pytest.importorskip("manifold3d")
     repo = tmp_path / "repo"
     shutil.copytree(FIXTURE, repo, ignore=shutil.ignore_patterns("__pycache__", "build"))
@@ -211,10 +207,6 @@ def test_diff_between_revisions(tmp_path, monkeypatch):
 
 def test_a_diff_against_a_base_that_cannot_be_built_is_an_error_message_not_a_traceback(tmp_path, monkeypatch):
     """The Changes tab shows the error of the diff job: for a revision that does not build, the clear message."""
-    import shutil
-    import subprocess
-    import time
-
     pytest.importorskip("manifold3d")
     repo = tmp_path / "repo"
     shutil.copytree(FIXTURE, repo, ignore=shutil.ignore_patterns("__pycache__", "build"))
@@ -241,8 +233,6 @@ def test_a_diff_against_a_base_that_cannot_be_built_is_an_error_message_not_a_tr
 
 
 def test_source_folders_skips_folders_that_only_older_revisions_have(tmp_path: Path) -> None:
-    from cadder.studio.worker import source_folders
-
     (tmp_path / "src").mkdir()
     folders = source_folders(tmp_path, ("src", "vendored/src"))
     assert tmp_path / "src" in folders

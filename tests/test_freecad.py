@@ -1,9 +1,12 @@
 """FreeCAD assemblies: export (shared shapes, manifest) and, with FreeCAD, the build."""
 
+import importlib.util
 import json
 import operator
 import os
 import subprocess
+import sys
+import types
 import xml.etree.ElementTree as ET
 import zipfile
 from functools import reduce
@@ -15,7 +18,7 @@ from demo.slide import RAIL, SLED, SLED_ASSEMBLY
 
 from cadder.assembly import Assembly, AssemblyBuilder, Slider
 from cadder.cad import cube
-from cadder.freecad import Body, Component, FreeCadAssembly, Joint
+from cadder.freecad import Body, Component, FreeCadAssembly, Joint, export
 from cadder.freecad.export import BUILD_SCRIPT, build_assembly, export_assembly, shared_name
 from cadder.freecad.from_model import from_assembly
 from cadder.testing import bounding_box
@@ -112,8 +115,8 @@ def test_origins_open_hidden(tmp_path: Path) -> None:
     with zipfile.ZipFile(out) as fcstd:
         document = ET.fromstring(fcstd.read("Document.xml"))
         gui = ET.fromstring(fcstd.read("GuiDocument.xml"))
-    types = {o.get("name"): o.get("type") for o in document.iter("Object") if o.get("type")}
-    origins = {name for name, kind in types.items() if kind in _ORIGIN_TYPES}
+    object_types = {o.get("name"): o.get("type") for o in document.iter("Object") if o.get("type")}
+    origins = {name for name, kind in object_types.items() if kind in _ORIGIN_TYPES}
     assert len(origins) >= 4 * 3  # one origin with 3 axes, 3 planes and a point per part
 
     def visibility(element: ET.Element | None) -> str | None:
@@ -408,14 +411,9 @@ class _FakeDocument:
 
 def _build_module(monkeypatch: pytest.MonkeyPatch) -> object:
     """The build script imported with stand-ins for FreeCAD's modules (it runs in FreeCAD's Python)."""
-    import importlib.util
-    import sys
-    import types
-
     for name in ("FreeCAD", "Mesh", "Part", "JointObject"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     sys.modules["FreeCAD"].getResourceDir = lambda: "/nowhere"  # type: ignore[attr-defined]
-    import cadder.freecad.export as export
 
     path = Path(export.__file__).with_name(BUILD_SCRIPT)
     spec = importlib.util.spec_from_file_location("cadder_fcstd_build_under_test", path)

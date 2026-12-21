@@ -48,7 +48,7 @@ def sources_hash(folders: list[Path]) -> str:
 def serve(spec: str, cache_dir: str, conn: Connection) -> None:
     """The worker's loop (in the subprocess): answer ``(operation, args)`` requests with
     ``("ok", result)``, ``("not_found", message)`` or ``("error", traceback)``."""
-    from cadder.studio.handlers import Handlers
+    from cadder.studio.handlers import Handlers  # noqa: PLC0415 - circular, and only the subprocess runs project code
 
     try:
         handlers: Handlers | None = Handlers(spec, Path(cache_dir))

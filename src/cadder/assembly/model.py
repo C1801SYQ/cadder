@@ -372,7 +372,7 @@ class Assembly(Component):
 
     def model(self, **values: float) -> AssemblyModel:
         """The assembly built with ``values`` for its parameters (defaults for the others)."""
-        from cadder.assembly.builder import build_model
+        from cadder.assembly.builder import build_model  # noqa: PLC0415 - circular: the builder imports this module
 
         unknown = set(values) - {p.name for p in self.parameters}
         if unknown:

@@ -1,6 +1,7 @@
 """Handles: the helpers agree with plain transforms; compatibility and mating."""
 
 import pytest
+from demo.slide import RAIL
 
 from cadder.cad import cube, cylinder
 from cadder.handles import (
@@ -128,8 +129,6 @@ def test_mate_to_a_mirrored_frame():
 
 
 def test_slide_depth_is_how_far_a_slider_takes_a_handle_in():
-    from demo.slide import RAIL
-
     start = RAIL.handle("start").matrix  # the rail's start face, z toward -x
     assert slide_depth(shift_handle(start, (30, 0, 0)), start) == pytest.approx(30)
     assert slide_depth(shift_handle(start, (-5, 2, 0)), start) == pytest.approx(-5)
