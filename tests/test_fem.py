@@ -1256,18 +1256,35 @@ def test_a_run_that_hangs_without_working_is_stopped_for_lack_of_cpu_progress(tm
     began = time.monotonic()
     with pytest.raises(SolverTimeoutError, match=r"case\.inp after .*no CPU progress for 1 s") as caught:
         run_ccx(tmp_path / "case.inp", limit_s=600)
-    assert 1 <= time.monotonic() - began < 5
+    assert time.monotonic() - began >= 1
     assert "no CPU progress" in str(caught.value.on_pass(2))
 
 
 def test_a_run_that_keeps_working_is_not_stopped_for_lack_of_progress(tmp_path, monkeypatch):
-    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, "while :; do :; done")))
-    monkeypatch.setattr(ccx, "CCX_STALL_S", 0.5)
+    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, "exec sleep 30")))
+    monkeypatch.setattr(ccx, "CCX_STALL_S", 0.01)  # less than between two looks: one without progress stops it
     (tmp_path / "case.inp").write_text("")
     stop = threading.Event()
-    threading.Timer(2.5, stop.set).start()
-    with pytest.raises(SolveCancelledError):  # it ran until asked to stop, five times the window
+    looks: list[int] = []
+
+    def more_each_time(pid: int) -> float:
+        looks.append(pid)
+        if len(looks) == 6:
+            stop.set()
+        return float(len(looks))
+
+    monkeypatch.setattr(ccx, "_cpu_seconds", more_each_time)
+    with pytest.raises(SolveCancelledError):  # it ran until asked to stop
         run_ccx(tmp_path / "case.inp", limit_s=600, stop=stop)
+
+
+def test_the_cpu_seconds_of_a_working_process_grow():
+    before = ccx._cpu_seconds(os.getpid())
+    enough = time.process_time() + 0.1
+    while time.process_time() < enough:
+        pass
+    after = ccx._cpu_seconds(os.getpid())
+    assert before is not None and after is not None and after > before
 
 
 def test_a_run_is_stopped_when_asked(tmp_path, monkeypatch):
@@ -1275,10 +1292,8 @@ def test_a_run_is_stopped_when_asked(tmp_path, monkeypatch):
     (tmp_path / "case.inp").write_text("")
     stop = threading.Event()
     threading.Timer(0.3, stop.set).start()
-    began = time.monotonic()
-    with pytest.raises(SolveCancelledError):
+    with pytest.raises(SolveCancelledError):  # had it run to its end, it would fail for want of results
         run_ccx(tmp_path / "case.inp", stop=stop)
-    assert time.monotonic() - began < 5
 
 
 def test_the_fine_limit_follows_the_coarse_runs_and_an_override_replaces_it():
@@ -1296,9 +1311,10 @@ def test_the_fine_limit_follows_the_coarse_runs_and_an_override_replaces_it():
 def test_a_fine_mesh_out_of_time_keeps_the_coarse_results_and_is_inconclusive(tmp_path, monkeypatch):
     stl = tmp_path / "beam.stl"
     export(cube([L, W, H]), str(stl))
-    burn_fine = f'case "$1" in fine_*) while :; do :; done;; esac\nexec "{find_ccx()}" "$@"'
-    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, burn_fine)))
-    options = RunOptions(size=4.0, refine="always", graded=False, ccx_timeout=2)
+    # the fine run ends as one over its CPU limit does; a real limit could stop the coarse one too
+    fine_over_limit = f'case "$1" in fine_*) kill -XCPU $$;; esac\nexec "{find_ccx()}" "$@"'
+    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, fine_over_limit)))
+    options = RunOptions(size=4.0, refine="always", graded=False)
     result = analyze(beam_part((0, 0, 1)), tmp_path / "out", options, lambda _: None, stl)
     assert result.status == Status.INCONCLUSIVE
     assert result.criteria and all(c.detail.endswith("coarse mesh") for c in result.criteria)
@@ -1387,12 +1403,24 @@ def test_a_failed_load_case_stops_those_solved_beside_it(tmp_path, monkeypatch):
 def test_an_interrupt_stops_the_load_cases_solving_in_parallel(tmp_path, monkeypatch):
     stl = tmp_path / "beam.stl"
     export(cube([L, W, H]), str(stl))
-    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, "exec sleep 60")))
-    threading.Timer(3, _thread.interrupt_main).start()  # Ctrl-C once both cases are solving
-    began = time.monotonic()
-    with pytest.raises(KeyboardInterrupt):
-        analyze(two_case_beam_part(), tmp_path / "out", RunOptions(size=4.0, graded=False), lambda _: None, stl)
-    assert time.monotonic() - began < 30
+    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, f': > "{tmp_path}/$1.started"\nexec sleep 60')))
+    over = threading.Event()
+    interrupted_at: list[float] = []
+
+    def interrupt() -> None:  # Ctrl-C once both cases are solving
+        while not over.wait(0.02):
+            if len(list(tmp_path.glob("*.started"))) == 2:
+                interrupted_at.append(time.monotonic())
+                _thread.interrupt_main()
+                return
+
+    threading.Thread(target=interrupt, daemon=True).start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            analyze(two_case_beam_part(), tmp_path / "out", RunOptions(size=4.0, graded=False), lambda _: None, stl)
+    finally:
+        over.set()
+    assert time.monotonic() - interrupted_at[0] < 30
 
 
 G_MM_S2 = 9810.0

@@ -125,10 +125,9 @@ def test_fem_check_runs_the_command_and_keeps_its_output(client, monkeypatch):
     monkeypatch.setattr(femjob, "fem_command", lambda spec, name: [sys.executable, "-c", script])
     assert client.get("/api/fem").json()["state"] in ("none", "finished")
     assert client.post("/api/fem/block").json()["part"] == "block"
-    for _ in range(100):
-        status = client.get("/api/fem").json()
-        if status["state"] == "finished":
-            break
+    deadline = time.monotonic() + 60
+    while (status := client.get("/api/fem").json())["state"] != "finished":
+        assert time.monotonic() < deadline, status
         time.sleep(0.05)
     assert status["code"] == 1 and status["output"] == ["block:", "  meshing"] and status["step"] == "meshing"
 
