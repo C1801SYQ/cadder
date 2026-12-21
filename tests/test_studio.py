@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from cadder.project import load_project
 from cadder.studio import femjob, scene
 from cadder.studio.server import create_app
-from cadder.studio.worker import source_folders
+from cadder.studio.sources import source_folders
 
 FIXTURE = Path(__file__).parent / "fixture"
 

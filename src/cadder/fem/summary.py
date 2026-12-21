@@ -70,7 +70,7 @@ def _convergence(checks: Sequence[Data]) -> float | None:
 
 
 def summary_of(data: Data) -> dict[str, object]:
-    """The summary of one result's data (:meth:`cadder.fem.runner.FemResult.to_dict`, or its
+    """The summary of one result's data (:meth:`cadder.fem.result.FemResult.to_dict`, or its
     ``result.json``). Keys: ``part``, ``verdict``, ``governing`` (its criterion row, or ``None``),
     ``passing`` and ``criteria`` (counts), ``change`` (what moved most since the baseline run),
     ``mesh_change`` (the same between the two meshes), ``convergence`` (the compliance change

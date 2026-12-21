@@ -14,7 +14,8 @@ from cadder.cli import make_app
 from cadder.fem import summary
 from cadder.fem.evaluate import Status
 from cadder.fem.report import markdown, spec_hash, summaries
-from cadder.fem.runner import Check, Criterion, FemResult, RunOptions, run_checks
+from cadder.fem.result import Check, Criterion, FemResult
+from cadder.fem.runner import RunOptions, run_checks
 from cadder.testing.plugin import needs_solvers
 from test_fem import _result_folder, beam_part
 

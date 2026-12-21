@@ -34,11 +34,12 @@ def failure(data: dict[str, object]) -> str:
     return f"failed sanity checks: {', '.join(failed)}" if failed else ""
 
 
-def quick_refusal(out_dir: Path, target: MaterialPart | BondedCheck, options: object) -> str | None:
+def quick_refusal(out_dir: Path, target: MaterialPart | BondedCheck, project: str) -> str | None:
     """The message refusing an official run of ``target``, or ``None`` if it may run: the quick run
     stored under ``out_dir`` for its current spec and geometry failed. No stored quick run, one
     made from other inputs, or one that passed, does not refuse. The geometry is exported (a few
-    seconds) only when a failed quick run with the same spec exists."""
+    seconds) only when a failed quick run with the same spec exists;
+    ``project`` is the spec of the project it is exported from."""
     folder = out_dir / QUICK_DIR / target.name
     path = folder / "result.json"
     if not path.is_file() or stored_spec_hash(folder) != spec_hash(target):
@@ -46,7 +47,7 @@ def quick_refusal(out_dir: Path, target: MaterialPart | BondedCheck, options: ob
     why = failure(json.loads(path.read_text()))
     if not why:
         return None
-    if not _same_geometry(folder, target, getattr(options, "project", "")):
+    if not _same_geometry(folder, target, project):
         return None
     return (
         f"{target.name}: not run: the quick run of the same part ({folder / 'report.md'}) {why}. "

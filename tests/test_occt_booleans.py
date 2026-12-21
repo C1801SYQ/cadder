@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("build123d")
 
+from cadder import cad
 from cadder.cad import BooleanError, _occt
 from cadder.fem.stl import read_triangles
 from cadder.geometry import teardrop_between
@@ -91,7 +92,7 @@ def test_a_hull_keeps_its_flat_faces_in_place() -> None:
 def test_an_exported_stl_keeps_close_vertices_apart(tmp_path) -> None:
     boss, web = boss_and_hull()
     target = tmp_path / "web.stl"
-    _occt.export((boss | web).translate([0, 800, 0]), str(target))
+    cad.export((boss | web).translate([0, 800, 0]), str(target))
     _, faces = read_triangles(target)
     assert open_edges(faces) == 0
     assert all(len(set(map(int, face))) == 3 for face in faces)
@@ -252,8 +253,8 @@ def test_the_fem_stl_is_made_from_the_brep(tmp_path) -> None:
     solid = post | post.rotate([0, 0, 7]).translate([0, 0, 3])
     part = SimpleNamespace(analysis_geometry=lambda: solid)
     export_part_stl("post", tmp_path / "fem.stl", {"post": part})
-    _occt.export(solid.exact(), str(tmp_path / "exact.stl"))
-    _occt.export(solid, str(tmp_path / "facets.stl"))
+    cad.export(solid.exact(), str(tmp_path / "exact.stl"))
+    cad.export(solid, str(tmp_path / "facets.stl"))
     assert (tmp_path / "fem.stl").read_text() == (tmp_path / "exact.stl").read_text()
     assert (tmp_path / "fem.stl").read_text() != (tmp_path / "facets.stl").read_text()
 
@@ -282,7 +283,7 @@ def test_the_stl_of_a_moved_brep_is_opencascades_triangulation(tmp_path) -> None
     """Moving it must not send its triangles through manifold3d, which may split flat faces otherwise."""
     plate = _occt.linear_extrude(_occt.square([20, 10]) - _occt.circle(d=4).translate([5, 5]), height=2)
     moved = plate.rotate([0, 0, 90]).translate([3, 0, 0])
-    _occt.export(moved, str(tmp_path / "moved.stl"))
+    cad.export(moved, str(tmp_path / "moved.stl"))
     points, triangles, _ = _occt._closed_mesh(moved.shape)
     written = [line.split()[1:] for line in (tmp_path / "moved.stl").read_text().splitlines() if "vertex" in line]
     assert np.allclose(np.asarray(written, dtype=float), points[triangles].reshape(-1, 3))

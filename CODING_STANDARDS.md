@@ -65,15 +65,19 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
     performance optimization, so measure it (`python -X importtime`); a few milliseconds are no
     reason;
   - it comes with an optional extra, or exists only in some environments (FreeCAD's modules),
-    and the rest of the module works without it;
-  - it would be circular, and the cycle can't reasonably be broken by moving code.
+    and the rest of the module works without it.
 
-  Say which on its line: `# noqa: PLC0415 - circular: it imports this module`. Two exemptions
+  Say which on its line: `# noqa: PLC0415 - needs the docs extra`. Two exemptions
   are in `pyproject.toml` instead: the command-line modules (`cadder.cli`, `cadder.photo.cli`),
   where each command imports what it runs if that is slow or needs an extra, and the
   libraries in `banned-module-level-imports`, which are always imported locally. Tests follow the
   rule too. Imports under a module-level `if TYPE_CHECKING:` or `try:` are not local. Enforced by
   ruff (PLC0415, TID253).
+- **No circular imports.** Two modules that need each other are split wrong: move what both need
+  into a third module that both import, or move the code that joins them up to one that imports
+  both. A local import only hides the cycle, so it is no solution. Under `if TYPE_CHECKING:` a
+  cycle is acceptable, where a module only names the other's class in annotations. In cadder,
+  `tests/test_import_cycles.py` checks this.
 - Don't give a local variable or parameter the name of something at module level (an import,
   function, class or variable). Pytest fixtures requested as parameters are the exception.
 - **Prefer polymorphism to type checks.** Behavior that depends on an object's class, or

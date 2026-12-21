@@ -56,7 +56,6 @@ from cadder.cad import _mesh
 from cadder.cad._b3d import b3d
 from cadder.cad._errors import BooleanError
 from cadder.cad._mesh import MESH_TOLERANCE, SNAP_DECIMALS
-from cadder.cad._step import StepNode
 
 if TYPE_CHECKING:
     from build123d import Face, Shape, Wire
@@ -85,12 +84,9 @@ UNCOLORED: RGBA = (0.9764705896377563, 0.843137264251709, 0.1725490242242813, 1.
 __all__ = [
     "BooleanError",
     "Solid",
-    "StepNode",
     "circle",
     "cube",
     "cylinder",
-    "export",
-    "export_step",
     "hull",
     "linear_extrude",
     "mirror",
@@ -1250,41 +1246,6 @@ def exact_size(solid: Solid) -> tuple[float, float, float]:
         return solid.exact().size
     except RuntimeError:  # BooleanError, or a surface that cannot be built
         return solid.size
-
-
-def export_step(root: StepNode, path: str) -> None:
-    """Write a tree of parts and assemblies as STEP (names, face colors, placements, shared shapes)."""
-    from cadder.cad._occt_step import write_step  # noqa: PLC0415 - circular: it imports this module
-
-    write_step(root, path)
-
-
-def export(solid: Solid, path: str) -> None:
-    """Write ``solid`` to ``path``: an ASCII STL (``.stl``), a STEP file (``.step``, ``.stp``) or
-    OpenCASCADE's own BREP file (``.brep``: the exact solid, without colors)."""
-    suffix = Path(path).suffix.lower()
-    if suffix == ".brep":
-        BRepTools.Write_s(solid.baked().shape.wrapped, str(path))
-        return
-    if suffix in (".step", ".stp"):
-        export_step(StepNode(Path(path).stem, solid), path)
-        return
-    if suffix != ".stl":
-        raise ValueError(f"the OCCT backend exports .stl, .step and .brep, not {suffix or path}")
-    # a B-rep is written as OpenCASCADE triangulates it (manifold3d, which carries the mesh of a moved
-    # one, may flip diagonals)
-    points, triangles, _ = _closed_mesh(solid.shape) if solid._make is None else solid.body().arrays()
-    corners = points[triangles]
-    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    lengths = np.linalg.norm(normals, axis=1)
-    normals = normals / np.where(lengths > 0, lengths, 1)[:, None]
-    lines = ["solid part"]
-    for normal, triangle in zip(normals, corners, strict=True):
-        lines.append("facet normal {:.9e} {:.9e} {:.9e}\n outer loop".format(*normal))
-        lines += ["  vertex {:.9e} {:.9e} {:.9e}".format(*corner) for corner in triangle]
-        lines.append(" endloop\nendfacet")
-    lines.append("endsolid part")
-    Path(path).write_text("\n".join(lines) + "\n")
 
 
 # --- tessellation -------------------------------------------------------------------------------

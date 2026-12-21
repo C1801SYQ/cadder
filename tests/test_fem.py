@@ -48,10 +48,10 @@ from cadder.fem.evaluate import (
 )
 from cadder.fem.mesh import Mesh, TriFace, cover_region, covered_weights, read_msh
 from cadder.fem.report import fem_state, file_hash, mark_geometry, markdown, spec_hash, status_lines
+from cadder.fem.result import FemResult, criterion_key
 from cadder.fem.runner import (
     GRADING,
     MAX_FAR_SIZE,
-    FemResult,
     RunOptions,
     _excluded_nodes,
     _held_cylinders,
@@ -60,7 +60,6 @@ from cadder.fem.runner import (
     _size_field,
     analyze,
     ccx_limit,
-    criterion_key,
 )
 from cadder.fem.solve import Solved, map_contact, proportional, update_contact
 from cadder.fem.stl import clean_stl

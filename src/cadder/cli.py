@@ -482,24 +482,6 @@ def _fem_status_command(
     typer.echo("\n".join(fem_status(project, not no_geometry)))
 
 
-def fem_summaries(
-    project: Project, names: list[str], stale: bool, folder: Path, check_geometry: bool
-) -> list[dict[str, object]]:
-    """The summaries of the named checks (all the checkable parts and bonded checks if none is
-    named); with ``stale``, only those with no result or one that is out of date."""
-    from cadder.fem.report import summaries
-
-    parts = project.material_parts()
-    bonded = project.bonded_checks()
-    known = {*parts, *bonded}
-    unknown = [n for n in names if n not in known]
-    if unknown:
-        raise typer.BadParameter(f"No material or FEM data: {', '.join(unknown)}. Defined: {', '.join(sorted(known))}")
-    wanted = names or [n for n, p in parts.items() if p.unchecked_state() is None] + list(bonded)
-    official = folder.resolve() == project.path("fem").resolve()
-    return summaries(wanted, parts, bonded, folder, project.spec, check_geometry, official, stale)
-
-
 def _fem_summary_command(
     ctx: typer.Context,
     names: Annotated[list[str] | None, typer.Argument(help="Part or bonded check names (default: all).")] = None,
@@ -513,12 +495,16 @@ def _fem_summary_command(
 ) -> None:
     """One line per check from its recorded result: verdict, fresh or stale, governing criterion,
     what changed since the previous run, what to doubt. Runs nothing."""
+    from cadder.fem.report import UnknownCheckError, project_summaries
     from cadder.fem.summary import line
 
     project: Project = ctx.obj
     if names and (stale or all_):
         raise typer.BadParameter("name the checks, or use --stale or --all, not both")
-    rows = fem_summaries(project, names or [], stale, out or project.path("fem"), not no_geometry)
+    try:
+        rows = project_summaries(project, names or [], stale, out or project.path("fem"), not no_geometry)
+    except UnknownCheckError as error:
+        raise typer.BadParameter(str(error)) from None
     typer.echo(json.dumps(rows, indent=2) if as_json else "\n".join(line(r) for r in rows))
 
 
