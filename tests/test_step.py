@@ -32,7 +32,7 @@ def plate() -> _occt.Solid:
 
 def test_a_part_keeps_its_exact_surfaces_and_face_colors(plate: _occt.Solid, tmp_path: Path) -> None:
     target = tmp_path / "plate.step"
-    _occt.export(plate, str(target))
+    cad.export(plate, str(target))
     text = target.read_text()
     assert "CYLINDRICAL_SURFACE" in text  # the bore is a cylinder, not facets
     part = _occt_step.read_step(target)
@@ -78,7 +78,7 @@ def test_a_repainted_instance_does_not_repaint_the_others(tmp_path: Path) -> Non
             StepNode("c", screw, product="screw", placement=shift(40)),
         ),
     )
-    _occt.export_step(tree, str(tmp_path / "m.step"))
+    cad.export_step(tree, str(tmp_path / "m.step"))
     colors = {c.name: c.colors for c in _occt_step.read_step(tmp_path / "m.step").children}
     assert colors == {"a": {(0.753, 0.753, 0.753)}, "b": {(0.0, 0.502, 0.0)}, "c": {(0.753, 0.753, 0.753)}}
 
@@ -142,7 +142,7 @@ def test_the_default_is_the_assemblies_and_the_made_parts(tmp_path: Path) -> Non
 @pytest.mark.parametrize("repaint", [None, "Red"])
 def test_a_moved_part_keeps_its_name_and_colors(repaint: str | None, tmp_path: Path) -> None:
     solid = _occt.cube([2, 3, 4]).color("Red").rotate([30, 0, 0]).translate([20, 0, 0])
-    _occt.export_step(StepNode("moved", solid, color=repaint), str(tmp_path / "moved.step"))
+    cad.export_step(StepNode("moved", solid, color=repaint), str(tmp_path / "moved.step"))
     part = _occt_step.read_step(tmp_path / "moved.step")
     assert (part.name, part.product, part.children) == ("moved", "moved", [])
     assert part.colors == {(1.0, 0.0, 0.0)}

@@ -8,15 +8,13 @@ arguments and units are OpenSCAD's: millimeters and degrees, ``center=``, ``d=``
 """
 
 from cadder.cad._errors import BooleanError
+from cadder.cad._export import export, export_step
 from cadder.cad._occt import (
     Solid,
-    StepNode,
     circle,
     cube,
     cylinder,
     exact_size,
-    export,
-    export_step,
     hull,
     linear_extrude,
     mirror,
@@ -30,6 +28,7 @@ from cadder.cad._occt import (
     union,
 )
 from cadder.cad._occt import paint as color  # its own name is free for the ``color=`` arguments
+from cadder.cad._step import StepNode
 
 __all__ = [
     "BooleanError",

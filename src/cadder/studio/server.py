@@ -47,7 +47,8 @@ from cadder.fem.report import current_geometry_hash, mark_geometry
 from cadder.layout import parse_bed
 from cadder.studio.diffjob import DiffJob
 from cadder.studio.femjob import FemJob
-from cadder.studio.worker import SOURCE_SUFFIXES, NotFoundError, Worker, WorkerError, source_folders, sources_hash
+from cadder.studio.sources import SOURCE_SUFFIXES, NotFoundError, source_folders, sources_hash
+from cadder.studio.worker import Worker, WorkerError
 
 #: The built front end (``make studio``; not committed)
 STATIC_DIR = Path(__file__).parent / "static"

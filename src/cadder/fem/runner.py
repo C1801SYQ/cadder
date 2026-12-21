@@ -4,12 +4,10 @@ import dataclasses
 import datetime
 import json
 import math
-import os
 import subprocess
-import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -42,6 +40,7 @@ from cadder.fem.evaluate import (
     stress_result,
     worst,
 )
+from cadder.fem.export import FEM_FACETS, export_part_stl
 from cadder.fem.mesh import (
     ATTEMPTS,
     GMSH,
@@ -58,16 +57,17 @@ from cadder.fem.mesh import (
     patch_edge_nodes,
 )
 from cadder.fem.mobility import mechanism
+from cadder.fem.quick import quick_refusal
+from cadder.fem.report import geometry_hash, markdown, update_verdicts
+from cadder.fem.result import Check, Criterion, FemResult, criterion_key
 from cadder.fem.solve import Forces, Solved, solve_cases
 from cadder.fem.stl import COLLAPSE_TOL, CleanStl, clean_stl, place_stl
-from cadder.fem.summary import block, elapsed_text, summary_of
+from cadder.fem.summary import block, elapsed_text
 from cadder.fem.viz import node_utilization, render, write_case_data
 from cadder.part import FemSpec, LoadCase, MaterialPart
 from cadder.regions import Cylinder, Region
 from cadder.types import Matrix, Vec3
 
-#: Facet count for the part's STL: coarse holes keep the mesher fast.
-FEM_FACETS = 20
 #: How much finer the second mesh of the convergence check is.
 REFINEMENT = 1.6
 #: Allowed change of the external work (compliance) between the two meshes.
@@ -88,86 +88,6 @@ PREVIOUS_RESULT = "previous_result.json"
 RUN_LOG = "run.log"
 #: A quick run's mesh: its element sizes are this many times the official ones (unless ``--size``).
 QUICK_COARSENING = 1.75
-
-
-@dataclass
-class Criterion:
-    """One checked criterion of one load case."""
-
-    name: str
-    case: str
-    value: float
-    limit: float
-    unit: str
-    utilization: float
-    status: Status
-    detail: str = ""
-    #: relative change of the peak stress from the first to the second mesh (``None``: one mesh)
-    mesh_change: float | None = None
-
-
-@dataclass
-class Check:
-    """A sanity check of the analysis itself."""
-
-    name: str
-    ok: bool
-    detail: str
-    change: float | None = None  #: the measured change, for a check that compares two meshes
-
-
-@dataclass
-class FemResult:
-    """Everything one run produced."""
-
-    part: str
-    status: Status
-    criteria: list[Criterion] = field(default_factory=list)
-    checks: list[Check] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    assumed: list[str] = field(default_factory=list)
-    mesh: dict[str, object] = field(default_factory=dict)
-    files: dict[str, str] = field(default_factory=dict)
-    pictures: list[str] = field(default_factory=list)
-    seconds: float = 0.0
-    finished: str = ""  #: local date and time the run ended (ISO)
-    #: ``False`` for a quick run (``--quick``): a coarse look at the design, never a verdict
-    official: bool = True
-    #: why the check could not be run (a solver or spec error); empty if it ran
-    error: str = ""
-    #: each support's reaction on the part (N, the force it puts on the part), by load case and
-    #: support name
-    reactions: dict[str, dict[str, list[float]]] = field(default_factory=dict)
-    #: the result this one is compared with: ``source``, ``finished``, ``status`` and the
-    #: ``utilization`` of each criterion (by ``"<criterion> (<case>)"``); empty if there is none
-    baseline: dict[str, object] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, object]:
-        """JSON-ready form."""
-        data = asdict(self)
-        data["status"] = self.status.value
-        for row in data["criteria"]:
-            row["status"] = row["status"].value
-        return {**data, "summary": summary_of(data)}
-
-
-def export_part_stl(name: str, dest: Path, project: str) -> None:
-    """Export the part ``name`` in its analysis frame with coarse facets: a subprocess, because the
-    facet count is read when the geometry modules are imported. ``project`` is the project's spec."""
-    if not project:
-        raise RuntimeError(f"STL export of {name}: no project spec to export it from")
-    # facets per circle: the tessellation's two tolerances
-    facets = {"CADDER_MESH_ANGLE": str(math.tau / FEM_FACETS), "CADDER_MESH_TOL": "0.1"}
-    env = {**os.environ, **facets}
-    cmd = [sys.executable, "-m", "cadder", "--project", project, "part", name]
-    result = subprocess.run(
-        [*cmd, "--stl", str(dest)],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    if result.returncode != 0 or not dest.is_file():
-        raise RuntimeError(f"STL export of {name} failed: {result.stderr.strip()[-300:]}")
 
 
 #: Two faces face each other (a bond) when the cosine between their normals is below minus this.
@@ -838,11 +758,6 @@ def _pictures(
     return [f"viz/{f.name}" for f in written]
 
 
-def criterion_key(name: str, case: str) -> str:
-    """How a criterion is matched between two runs: ``"<criterion> (<case>)"``."""
-    return f"{name} ({case})"
-
-
 def _baseline(path: Path, source: str) -> dict[str, object]:
     """What a run is compared with: the verdict and utilizations of the result in ``path``."""
     if not path.is_file():
@@ -1218,9 +1133,6 @@ def run_checks(
     (of ``bonded``), write reports, ``run.log`` and the verdicts file, and end each with its
     summary. With ``verbose`` the solver log goes to ``log`` as well as to ``run.log``; without it
     ``log`` gets only the summary."""
-    from cadder.fem.quick import quick_refusal  # noqa: PLC0415 - circular: it imports this module
-    from cadder.fem.report import geometry_hash, markdown, update_verdicts  # noqa: PLC0415 - circular: it imports this module
-
     bonded = bonded or {}
     unknown = [n for n in names if n not in parts and n not in bonded]
     if unknown:
@@ -1235,7 +1147,9 @@ def run_checks(
             targets.append(base or name)
     if not options.quick and not options.bypass_quick_run and options.reference is None and record:
         refused = [
-            m for n in targets if (m := quick_refusal(out_dir, bonded[n] if n in bonded else parts[n], options))
+            m
+            for n in targets
+            if (m := quick_refusal(out_dir, bonded[n] if n in bonded else parts[n], options.project))
         ]
         if refused:
             raise SystemExit("\n".join(refused))

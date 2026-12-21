@@ -11,11 +11,13 @@ from pathlib import Path
 
 from cadder.assembly.bonded import BondedCheck, covering_checks
 from cadder.fem import verdicts as verdict_file
-from cadder.fem.runner import FemResult, criterion_key, export_part_stl
+from cadder.fem.export import export_part_stl
+from cadder.fem.result import FemResult, criterion_key
 from cadder.fem.stl import clean_stl
 from cadder.fem.summary import markdown as summary_markdown
 from cadder.fem.summary import stored
 from cadder.part import MaterialPart, Part
+from cadder.project import Project
 
 
 def spec_hash(target: MaterialPart | BondedCheck) -> str:
@@ -317,6 +319,27 @@ def summaries(
             }
         )
     return [r for r in rows if r["stale"]] if stale_only else rows
+
+
+class UnknownCheckError(LookupError):
+    """A name is no part with a material and no bonded check."""
+
+
+def project_summaries(
+    project: Project, names: list[str], stale: bool, folder: Path, check_geometry: bool
+) -> list[dict[str, object]]:
+    """The summaries of the named checks (all the checkable parts and bonded checks if none is
+    named); with ``stale``, only those with no result or one that is out of date.
+    :class:`UnknownCheckError` if a name is neither."""
+    parts = project.material_parts()
+    bonded = project.bonded_checks()
+    known = {*parts, *bonded}
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        raise UnknownCheckError(f"No material or FEM data: {', '.join(unknown)}. Defined: {', '.join(sorted(known))}")
+    wanted = names or [n for n, p in parts.items() if p.unchecked_state() is None] + list(bonded)
+    official = folder.resolve() == project.path("fem").resolve()
+    return summaries(wanted, parts, bonded, folder, project.spec, check_geometry, official, stale)
 
 
 def _result_stale(folder: Path, target: MaterialPart | BondedCheck, geometry: Callable[[], str] | None) -> list[str]:

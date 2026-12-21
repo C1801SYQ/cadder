@@ -5,12 +5,12 @@ from pathlib import Path
 from typing import Any
 
 from cadder import layout
-from cadder.assembly.model import Assembly
+from cadder.assembly import Assembly
 from cadder.bom import bom, bom_csv
 from cadder.fem.report import fem_state
 from cadder.project import load_project
 from cadder.studio import scene
-from cadder.studio.worker import NotFoundError, source_folders, sources_hash
+from cadder.studio.sources import NotFoundError, source_folders, sources_hash
 
 #: what plates are laid out for: the bed (x, y), the largest print height (None: any) and the gap
 Printer = tuple[tuple[float, float], float | None, float]

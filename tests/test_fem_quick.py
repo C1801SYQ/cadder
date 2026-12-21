@@ -12,7 +12,8 @@ from cadder.cli import make_app
 from cadder.fem import quick, runner
 from cadder.fem.evaluate import Status
 from cadder.fem.quick import QUICK_DIR, failure, quick_refusal
-from cadder.fem.runner import FemResult, RunOptions, _size_field, analyze, run_checks
+from cadder.fem.result import FemResult
+from cadder.fem.runner import RunOptions, _size_field, analyze, run_checks
 from cadder.fem.summary import line
 from cadder.testing.plugin import needs_solvers
 from test_fem import beam_part
@@ -87,13 +88,13 @@ def test_the_official_run_is_not_affected_otherwise(tmp_path, monkeypatch):
     stored_quick = json.loads((folder / "result.json").read_text())
     stored_quick["error"] = "broken"
     (folder / "result.json").write_text(json.dumps(stored_quick))
-    assert quick_refusal(tmp_path, part, options)  # failed, same inputs: refused
+    assert quick_refusal(tmp_path, part, options.project)  # failed, same inputs: refused
     (folder / "part.json").write_text(json.dumps({**part.to_dict(), "description": "changed"}))
-    assert quick_refusal(tmp_path, part, options) is None  # made from another spec
+    assert quick_refusal(tmp_path, part, options.project) is None  # made from another spec
     (folder / "part.json").write_text(json.dumps(part.to_dict()))
     monkeypatch.setattr(quick, "current_geometry_hash", lambda name, project: "other")
-    assert quick_refusal(tmp_path, part, options) is None  # made from other geometry
-    assert quick_refusal(tmp_path, part, RunOptions()) is None  # geometry unknown without a project
+    assert quick_refusal(tmp_path, part, options.project) is None  # made from other geometry
+    assert quick_refusal(tmp_path, part, RunOptions().project) is None  # geometry unknown without a project
 
 
 def test_a_quick_run_says_it_is_not_a_verdict():

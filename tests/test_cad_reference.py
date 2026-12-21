@@ -16,6 +16,7 @@ from types import ModuleType
 import numpy as np
 import pytest
 
+from cadder import cad
 from cadder.cad import _occt
 from cadder.fem.stl import read_triangles
 from cadder.hardware.vslot import SKETCH_DIR
@@ -248,7 +249,7 @@ def test_an_oversized_difference_of_many_tools_is_one_fast_operation() -> None:
 def test_stl_export_is_ascii_and_matches_the_mesh(tmp_path) -> None:
     solid = _occt.cube([10, 10, 10]) - _occt.cylinder(d=4, h=30, center=True).translate([5, 5, 5])
     target = tmp_path / "part.stl"
-    _occt.export(solid, str(target))
+    cad.export(solid, str(target))
     points, triangles = read_triangles(target)
     volume = sum(float(np.dot(points[a], np.cross(points[b], points[c]))) / 6 for a, b, c in triangles)
     assert volume == pytest.approx(solid.volume, rel=1e-3)

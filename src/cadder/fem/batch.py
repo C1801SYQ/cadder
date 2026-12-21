@@ -13,9 +13,9 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from cadder.cli import fem_summaries
 from cadder.diff.run import run_diff
 from cadder.fem import pool
+from cadder.fem.report import project_summaries
 from cadder.fem.summary import elapsed_text
 from cadder.project import Project
 
@@ -29,7 +29,7 @@ VALUED = ("--changed-since",)
 
 def stale_names(project: Project, check_geometry: bool = True) -> list[str]:
     """The parts and bonded checks with no recorded result or an out-of-date one."""
-    rows = fem_summaries(project, [], True, project.path("fem"), check_geometry)
+    rows = project_summaries(project, [], True, project.path("fem"), check_geometry)
     return [str(row["name"]) for row in rows]
 
 
