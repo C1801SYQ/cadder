@@ -204,4 +204,5 @@ def test_cutplan_will_not_update_what_it_cannot_plan_or_without_a_file(tmp_path:
     assert asked.exit_code != 0
     inventory.write_text("[[boards]]\n")
     bad = CliRunner().invoke(make_app(_project(inventory)), ["cutplan", "stack", "--out", str(tmp_path)])
-    assert bad.exit_code != 0 and "unknown table" in bad.output
+    said = " ".join(bad.output.replace("│", " ").split())  # the box wraps the message by the path's length
+    assert bad.exit_code != 0 and "unknown table" in said

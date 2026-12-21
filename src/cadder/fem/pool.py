@@ -218,7 +218,7 @@ def acquire(
     pool = _Pool(pool_dir())
     name = f"{time.time_ns():020d}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
     since = time.time()
-    ticket = pool.write(pool.tickets, name, min_gb, want_gb, label, since)
+    ticket = pool.tickets / f"{name}.json"
     lease_path = pool.leases / f"{name}.json"
     stop = threading.Event()
     held = [ticket]  # the file the heartbeat keeps alive
@@ -228,8 +228,9 @@ def acquire(
             with contextlib.suppress(OSError):
                 os.utime(held[0])
 
-    threading.Thread(target=beat, daemon=True).start()
-    try:
+    try:  # from before the ticket exists: an interrupt at any point removes it
+        pool.write(pool.tickets, name, min_gb, want_gb, label, since)
+        threading.Thread(target=beat, daemon=True).start()
         waited_since, last_log = time.monotonic(), -LOG_EVERY_S
         while True:
             with pool.locked():
