@@ -52,6 +52,8 @@ What a project imports from cadder. How the pieces fit together is in the design
 [object model](../design/object-model.md) and of the [geometry](../design/geometry.md); the conventions
 for using them are in the [coding standards](../../CODING_STANDARDS.md#5-cad-conventions).
 
+All classes and functions are in the [API reference](../reference/api/README.md).
+
 ### Geometry
 
 - **`cadder.cad`** is the geometry API (`cube`, `cylinder`, `linear_extrude`, `Solid`, `export`, ...).

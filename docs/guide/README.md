@@ -15,10 +15,10 @@ How to use cadder in a project. Start with the first three; the others are for w
 | [`photo.md`](photo.md) | Measuring a part from photos |
 | [`freecad.md`](freecad.md) | FreeCAD assemblies whose parts can be dragged along their joints |
 
-Look things up in the reference: the [command line](../reference/cli.md) and the
-[environment variables](../reference/environment.md). How code is written is in the
+Look things up in the reference: the [command line](../reference/cli.md), the
+[Python API](../reference/api/README.md) and the [environment variables](../reference/environment.md). How code is written is in the
 [coding standards](../../CODING_STANDARDS.md); how cadder works inside, and why, in the
 [design](../design/README.md).
 
-For sketches with constraints there are the [CPSK format](../cpsk/spec-0.1.md) (a draft) and its
+For sketches with constraints there are the [CPSK format](../cpsk/README.md) (a draft) and its
 [FreeCAD addon](../../freecad-addon/CPSK/README.md).

@@ -53,7 +53,7 @@ page (needs Node.js). [Getting started](docs/guide/getting-started.md) goes on f
 | | |
 |---|---|
 | [Guide](docs/guide/README.md) | Using cadder: [setting up a project](docs/guide/project-setup.md), the [working process](docs/guide/working-process.md), [FEM checks](docs/guide/fem.md), [studio](docs/guide/studio.md), [buying and cutting](docs/guide/bom-and-cut-plans.md), [booklets](docs/guide/booklet.md) and more |
-| Reference | The [command line](docs/reference/cli.md) and the [environment variables](docs/reference/environment.md) |
+| [Reference](docs/reference/README.md) | The [command line](docs/reference/cli.md), the [Python API](docs/reference/api/README.md) and the [environment variables](docs/reference/environment.md) |
 | [Coding standards](CODING_STANDARDS.md) | How code is written, in cadder and in the projects built on it |
 | [Design](docs/design/README.md) | How cadder works, and why |
 | [Decisions](docs/decisions.md), [RFCs](docs/rfc/README.md) | What was decided, and what is proposed |

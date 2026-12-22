@@ -54,6 +54,9 @@ dev = [
     "ruff>=0.6",
 ]
 
+# the documentation site (`make docs-site`), beside the docs extra: its theme
+site = ["furo>=2025.12.19"]
+
 [project.scripts]
 cadder = "cadder.cli:main"
 
@@ -66,7 +69,7 @@ python-preference = "only-system"  # use the pyenv interpreter (.python-version)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["freecad-addon/CPSK"]  # the FreeCAD addon's package, tested without FreeCAD
+pythonpath = ["freecad-addon/CPSK", "docs"]  # the FreeCAD addon's package, tested without FreeCAD; cli_reference
 addopts = "-ra"
 
 [tool.ruff]
