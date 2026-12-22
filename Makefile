@@ -1,4 +1,4 @@
-# Common development commands for cadder itself. Setup: README "Development".
+# Common development commands for cadder itself. Setup: CONTRIBUTING.md.
 
 .DEFAULT_GOAL := help
 .PHONY: help develop clean check typecheck format lint test test-cpsk-core freecad-addon studio studio-run

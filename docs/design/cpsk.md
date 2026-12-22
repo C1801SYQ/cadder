@@ -27,11 +27,13 @@ and gain little over plain code (C3).
 
 The solver is PlaneGCS (`planegcs`), the one FreeCAD's Sketcher uses, so both give the same geometry from
 the same start. Solving starts from the stored coordinates, which pick the solution when there are
-several. The result is exported as an SVG profile, which `load_sketch` reads like any drawn one.
+several. Remaining degrees of freedom and redundant or conflicting constraints are diagnostics, and `strict`
+makes them errors. The result is exported as an SVG profile, which `load_sketch` reads like any drawn one.
 
 ## The FreeCAD addon
 
 `freecad-addon/CPSK/` adds `.cpsk` to FreeCAD's File menu ([its README](../../freecad-addon/CPSK/README.md)).
+Its package `cpsk_freecad` runs in FreeCAD's Python and is not in cadder's wheel.
 
 - **It doesn't solve.** FreeCAD solves after an import, and an export takes FreeCAD's coordinates.
 - **The mapping never touches FreeCAD:** it works on a plain-data snapshot of the sketch, so both

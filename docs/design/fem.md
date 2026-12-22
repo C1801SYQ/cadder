@@ -1,7 +1,7 @@
 # FEM checks
 
 `cadder fem` decides whether a part withstands its loads. This is how it does so; the guide is
-[`docs/fem.md`](../fem.md). Code: `cadder.fem`; the specification is `cadder.part.FemSpec`, with regions
+[`docs/guide/fem.md`](../guide/fem.md). Code: `cadder.fem`; the specification is `cadder.part.FemSpec`, with regions
 from `cadder.regions`.
 
 ## Principles

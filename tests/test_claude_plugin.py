@@ -23,7 +23,7 @@ def test_agents_are_valid_and_cannot_edit(path: Path) -> None:
 
 
 def test_docs_name_existing_agents() -> None:
-    docs = [ROOT / "CONTRIBUTING.md", ROOT / "README.md", *(ROOT / "claude").rglob("*.md")]
+    docs = [*ROOT.glob("*.md"), *(ROOT / "docs" / "guide").glob("*.md"), *(ROOT / "claude").rglob("*.md")]
     docs += (ROOT / "src" / "cadder" / "templates").rglob("*.md.tmpl")
     named = {name for doc in docs for name in re.findall(r"`cadder:([a-z-]+)`", doc.read_text(encoding="utf-8"))}
     assert named == {path.stem for path in AGENTS}

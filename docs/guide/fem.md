@@ -380,9 +380,9 @@ after editing them, Reload.
 
 ## Assembly checks: deflections and play that add up
 
-A part's check holds its neighbours rigid, so each part can pass while the pair does not: a part
+A part's check holds its neighbors rigid, so each part can pass while the pair does not: a part
 that tilts in a sliding fit by its clearance has no stiffness there, so the FEM cannot find it,
-while its neighbour bends at the same time.
+while its neighbor bends at the same time.
 
 An `AssemblyCheck` (`cadder.assembly`, the project's `assembly_checks` registry) lists member parts
 and, per limit, the terms that add up: a member's displacement limit from its recorded result, or

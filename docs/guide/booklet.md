@@ -2,7 +2,7 @@
 
 A project's instructions, written in Markdown ([MyST](https://myst-parser.readthedocs.io)) and built
 to one HTML page and a PDF. Pictures, tables, counts and sizes come from the model, so none is typed.
-The demo project's [booklet](../tests/fixture/booklet) uses everything below.
+The demo project's [booklet](../../tests/fixture/booklet) uses everything below.
 
 Needs the `docs` extra of cadder, and Pango for the PDF (`brew install pango`, or the system's
 `libpango`).

@@ -4,7 +4,8 @@ How code is written in cadder and in the CAD projects built on it: style, prefer
 CAD conventions and testing. They apply to everyone, human or AI agent. A project's own
 `CODING_STANDARDS.md` refers to this file and adds only what is specific to it (its parameter
 names, its measured tolerances, its layout); on anything else, this file wins. The working
-process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+process of a project is in [its guide](docs/guide/working-process.md), cadder's own in
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 **Contents:** 1 Language and style · 2 Code structure and design · 3 Type annotations ·
 4 Comments and docblocks · 5 CAD conventions · 6 2D sketches · 7 Testing
@@ -174,7 +175,7 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 A project's CAD is a Python package built on cadder. Geometry comes from `cadder.cad` (OpenSCAD
 semantics on exact OpenCASCADE solids; see
 [`docs/design/geometry.md`](docs/design/geometry.md)). The
-building blocks are in [`README.md`](README.md).
+building blocks are in [Setting up a project](docs/guide/project-setup.md#building-blocks).
 
 - **Where code goes:** anything another CAD project could use as is (a helper, a part or
   assembly class, a vendor part, a check, an export, a test) belongs in cadder; anything about one
@@ -199,7 +200,7 @@ building blocks are in [`README.md`](README.md).
   that function as its `builder` and, when the model frame isn't the print bed, a `print_pose`
   that turns it there (flat face on z = 0); `part.solid()` is the model, `part.print_solid()` the
   STL. Use a `cadder.part.PrintedPart` once it has a print profile, material and FEM data
-  ([`CONTRIBUTING.md`](CONTRIBUTING.md#3-fem-checks)), a plain `Part` until then. A non-printed part
+  ([FEM checks](docs/guide/working-process.md#fem-checks)), a plain `Part` until then. A non-printed part
   of a known material (a plate, a purchased part in a check) is a `MaterialPart`; a bought part
   is a `PurchasedPart`. A part that is not printed says how it is made with its `kind` (C9):
   `PartKind.CUT` (stock cut to length; `cadder.hardware` stock for a plain piece), `SHEET` (cut

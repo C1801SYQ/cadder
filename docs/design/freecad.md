@@ -1,7 +1,7 @@
 # FreeCAD assemblies
 
 `cadder freecad` builds an assembly as a FreeCAD file whose parts can be dragged along their joints. The
-guide is [`docs/freecad.md`](../freecad.md). Code: `cadder.freecad`.
+guide is [`docs/guide/freecad.md`](../guide/freecad.md). Code: `cadder.freecad`.
 
 ```
 Assembly ─► from_assembly ─► FreeCadAssembly ─► export: shapes + manifest ─► freecadcmd ─► .FCStd
