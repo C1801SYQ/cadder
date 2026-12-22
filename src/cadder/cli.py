@@ -25,7 +25,7 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder drilling [NAMES]      # drilling templates of the project's boards → drawings/
     cadder docs [SOURCE]         # the booklet (Markdown in booklet/) as HTML and PDF → build/docs/
     cadder all                   # check, stl, drilling, the project's extra outputs, render
-    cadder photo COMMAND         # measure parts from photos (docs/photo.md; the photo extra)
+    cadder photo COMMAND         # measure parts from photos (docs/guide/photo.md; the photo extra)
     cadder init PATH             # start a new project (needs no project)
 
 A project adds its own commands (``Project.commands``). The CLI is a Typer app.

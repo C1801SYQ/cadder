@@ -76,7 +76,7 @@ has no way of its own to judge a part.
 ## The design diff
 
 `cadder.diff` compares two git revisions, or a revision and the working tree, for the studio's Changes
-tab and `cadder diff`. The guide is [`docs/diff.md`](../diff.md).
+tab and `cadder diff`. The guide is [`docs/guide/diff.md`](../guide/diff.md).
 
 - **Each revision is built from its own sources** in a temporary `git worktree`, by a subprocess, and
   cached by commit. It is built with the cadder installed now, not the one it used then.

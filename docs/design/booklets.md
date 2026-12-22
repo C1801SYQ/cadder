@@ -1,7 +1,7 @@
 # Pictures and booklets
 
 A project's instructions are Markdown, and their pictures and numbers come from the model. The guide is
-[`docs/booklet.md`](../booklet.md). Code: `cadder.illustrate` (pictures) and `cadder.docs` (booklets).
+[`docs/guide/booklet.md`](../guide/booklet.md). Code: `cadder.illustrate` (pictures) and `cadder.docs` (booklets).
 
 **The author names what to show, never a coordinate, a size or an image file.** So instructions follow
 the design: when a part changes, its pictures, cut sizes and counts change with it, and a name that no

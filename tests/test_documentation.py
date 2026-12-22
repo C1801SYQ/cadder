@@ -1,4 +1,5 @@
-"""The documentation: links resolve, and RFCs follow the lifecycle in ``docs/rfc/README.md``."""
+"""The documentation: links resolve, indexes and reference are complete, and RFCs follow the
+lifecycle in ``docs/rfc/README.md``."""
 
 import re
 import subprocess
@@ -6,6 +7,9 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from demo.project import PROJECT
+
+from cadder.cli import make_app
 
 ROOT = Path(__file__).resolve().parents[1]
 RFCS = ROOT / "docs" / "rfc"
@@ -91,9 +95,26 @@ def test_rfc_index_lists_every_rfc_with_its_state() -> None:
     assert listed == {str(path.relative_to(RFCS)): _header(path)["State"].strip("*") for path in _rfcs()}
 
 
-def test_design_index_lists_every_document() -> None:
-    folder = ROOT / "docs" / "design"
+@pytest.mark.parametrize("name", ["design", "guide"])
+def test_index_lists_every_document(name: str) -> None:
+    folder = ROOT / "docs" / name
     listed = set(
         re.findall(r"^\| \[`.+?`\]\((.+?)\)", (folder / "README.md").read_text(encoding="utf-8"), re.MULTILINE)
     )
     assert listed == {path.name for path in folder.glob("*.md")} - {"README.md"}
+
+
+def test_reference_lists_every_command() -> None:
+    app = make_app(PROJECT)
+    commands = {command.name for command in app.registered_commands} | {group.name for group in app.registered_groups}
+    reference = (ROOT / "docs" / "reference" / "cli.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| (`.+?`(?:, `.+?`)*) \|", reference, re.MULTILINE)
+    listed = {name for row in rows for name in re.findall(r"`([a-z-]+)", row)}
+    assert listed == commands | {"init"}  # `init` needs no project, so the app doesn't have it
+
+
+def test_reference_lists_every_environment_variable() -> None:
+    sources = "".join(path.read_text(encoding="utf-8") for path in (ROOT / "src").rglob("*.py"))
+    used = set(re.findall(r"(?<!_)CADDER_[A-Z_]+", sources))
+    reference = (ROOT / "docs" / "reference" / "environment.md").read_text(encoding="utf-8")
+    assert used - set(re.findall(r"`(CADDER_[A-Z_]+)`", reference)) == set()

@@ -16,8 +16,8 @@ Everything you write goes to the project's FEM results folder (`fem/results/` by
 through the commands below.
 
 Everything you need to know about the method is in this prompt. References, to read a section
-only when a result needs it (not before every check): cadder's FEM method (`docs/fem.md` in the
-cadder repository; `python -c "import cadder, pathlib; print(pathlib.Path(cadder.__file__).parents[2] / 'docs' / 'fem.md')"`
+only when a result needs it (not before every check): cadder's FEM method (`docs/guide/fem.md` in the
+cadder repository; `python -c "import cadder, pathlib; print(pathlib.Path(cadder.__file__).parents[2] / 'docs' / 'guide' / 'fem.md')"`
 prints its path in an editable install), and the project's own FEM notes, the `notes.fem` path in
 the part's JSON (relative to the repository root), which describe its modeling choices.
 

@@ -17,7 +17,7 @@ one of the two has a bug.
 | [`freecad.md`](freecad.md) | Building FreeCAD assemblies |
 | [`booklets.md`](booklets.md) | Instruction pictures and booklets |
 
-How to *use* these features is in the guides (`docs/*.md`); which choices were made, in
+How to *use* these features is in the [guide](../guide/README.md); which choices were made, in
 [`decisions.md`](../decisions.md); what is proposed, in [`rfc/`](../rfc/README.md).
 
 ## Writing them
