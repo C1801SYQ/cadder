@@ -441,7 +441,7 @@ build worker subprocess (imports the project, builds assemblies, solves placemen
 | `POST /api/assembly/{name}/solve` | new placements for changed joint values (no geometry) |
 | `GET /api/part/{id}` | the part's `to_dict()` (as `cadder part --json`) plus volume, bbox, mass, handles, source module |
 | `GET /api/part/{id}/mesh` | its mesh in its model frame (binary, or glTF/GLB) |
-| `GET /api/part/{name}.stl`, `GET /api/assembly/{name}/plates.zip?bed=...` | downloads (§5.4) |
+| `GET /api/part/{id}/download/{format}`, `GET /api/assembly/{name}/download/{format}`, `GET /api/assembly/{name}/plates.zip?bed=...` | downloads (§5.4) |
 | `/api/diff/...` | §5.5 |
 
 A part is meshed once and drawn as many times as it has instances (the machine has dozens of
@@ -531,14 +531,17 @@ One panel for every part; what it shows follows the part's class (its `to_dict()
 | Selection | Shows |
 |---|---|
 | Any part instance | path; part name, class, description; volume, bbox; source module; handles (kind, size, position); connections (to which handle of which node, joint, value, limits); quantity in the current assembly |
-| … a printed part | + material, profile, build direction, mass estimate, STL download; its FEM check: verdict, fresh or stale, the latest result's criteria and pictures, a button that runs it ([FEM](../fem.md#running-a-check)) |
+| … a printed part | + material, profile, build direction, mass estimate, STL and STEP downloads; its FEM check: verdict, fresh or stale, the latest result's criteria and pictures, a button that runs it ([FEM](../fem.md#running-a-check)) |
 | … a purchased part | + its fields (size, length, standard) |
-| Assembly | description, parameters, BOM (click a row to highlight those instances), exposed handles, check results, plates download |
+| Assembly | description, parameters, BOM (click a row to highlight those instances), exposed handles, check results, STEP, BOM and plates downloads |
 
 ### 5.4 Downloads and the print layout
 
-- **Part:** its STL in print orientation (its geometry placed by `print_pose`, §4.3).
-- **Assembly:** the printed parts of the subtree (`kind=PRINTED`, C9) counted by part, laid out on beds
+- **Part:** its STL in print orientation (its geometry placed by `print_pose`, §4.3), or its STEP
+  file in its model frame (as `cadder step`).
+- **Assembly or sub-assembly:** one STEP file with every part in place, at the parameter values
+  shown (purchased and reference parts included, as `cadder step`), or its BOM as CSV.
+- **Print plates:** the printed parts of the subtree (`kind=PRINTED`, C9) counted by part, laid out on beds
   of the size from the settings tab (G5; default `Project.print_bed_mm`) with a gap between
   them, packed on the server (G13) by `cadder.layout` with a packing library (`rectpack`),
   turned 90° where that fits better. A zip with one STL per plate (separate bodies, §4.8) and a
@@ -555,9 +558,18 @@ own. Parts may touch the bed's edges; a part that fits no bed, or is taller than
 by cadder, not PythonSCAD. `cadder plates` writes into `plates/<assembly>/` (replacing older
 plates there). The studio lays out the shown assembly's plates on request (with its parameter
 values, and the bed and gap from the settings), draws them from above (hovering a part
-highlights it in 3D) and links the zip; a part's panel links its STL. Endpoints:
-`GET /api/part/{id}/stl`, `GET /api/assembly/{name}/plates?values=&bed=220x220&height=200&gap=5` (JSON)
+highlights it in 3D) and links the zip. Endpoints:
+`GET /api/assembly/{name}/plates?values=&bed=220x220&height=200&gap=5` (JSON)
 and `.../plates.zip`.
+
+**Download menu:** the Details panel has one Download button with a menu of formats. They are the
+tables `PART_FORMATS` and `ASSEMBLY_FORMATS` of `cadder.studio.downloads` (key, label, hint, file
+suffix, media type, a function that returns the bytes): `GET /api/project` lists them for the menu,
+`GET /api/part/{id}/download/{format}` and
+`GET /api/assembly/{name}/download/{format}?values=&path=` serve them. A new format (3MF) is a
+writer and an entry in a table. An assembly's STEP file is `<name>_assembly.step` where a part has
+the same name. The file is made in the build worker, which answers one request at a time: the page
+waits for a large assembly's first exact build.
 
 ### 5.5 The diff in the same app
 

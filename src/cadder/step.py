@@ -6,6 +6,7 @@ stored once however often it is placed, the faces' colors, and the instance path
 (``gantry/carriage/wheel_0``).
 """
 
+import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -59,6 +60,19 @@ def _placed(node: StepNode, placement: list[list[float]]) -> StepNode:
     return StepNode(node.name, node.solid, node.children, placement, node.color, node.key, node.product)
 
 
+def assembly_stem(project: Project, name: str) -> str:
+    """The file name (without suffix) of the assembly ``name``: a part of that name has its own file."""
+    return f"{name}_assembly" if name in project.parts() else name
+
+
+def step_bytes(node: StepNode) -> bytes:
+    """The STEP file of a tree of parts, in memory."""
+    with tempfile.TemporaryDirectory() as folder:  # OpenCASCADE's writer takes a path
+        path = Path(folder) / "model.step"
+        cad.export_step(node, str(path))
+        return path.read_bytes()
+
+
 def export_steps(
     project: Project,
     names: Iterable[str] | None = None,
@@ -83,9 +97,8 @@ def export_steps(
                 _write(project, part_node(parts[name], print_frame=print_frame), out_dir / f"{name}.step", log)
             )
         if name in assemblies:
-            target = f"{name}_assembly" if name in parts else name
             node = assembly_node(assemblies[name].model(), name)
-            written.append(_write(project, node, out_dir / f"{target}.step", log))
+            written.append(_write(project, node, out_dir / f"{assembly_stem(project, name)}.step", log))
     return written
 
 

@@ -310,7 +310,7 @@ placement, color, name and product) and `export_step`; `export(solid, "x.step")`
 - **Checked in a FreeCAD 1.x** (the exact version was not recorded; only 26.3 is known to work, §16): the fixture's `slide` and `stack` assemblies open with every
   solid valid, the instance and part names as labels.
 - Not done: assembly joints and motion (the FreeCAD export keeps them), STEP of a sub-assembly
-  by path, units other than mm, colors by face on repeated-and-repainted instances beyond one color.
+  by path from the command line (the studio has it: [§5.4](studio.md)), units other than mm, colors by face on repeated-and-repainted instances beyond one color.
 
 ## 13. Phase 4: done
 

@@ -1,11 +1,13 @@
 // The shared UI primitives as Lit template helpers (light DOM, styled by ui.css; the spec is
-// studio-app/design/components.md): Button, Toggle, SegmentedControl, StatusBadge, Message, Slider, Select, Checkbox
+// studio-app/design/components.md): Button, DownloadMenu, Toggle, SegmentedControl, StatusBadge, Message, Slider, Select, Checkbox
 // and TextField.
 // Importing this module also loads the Web Awesome components they use, so the studio and the
 // single-file report get them the same way.
 
 import "@awesome.me/webawesome/dist/components/button/button.js";
 import "@awesome.me/webawesome/dist/components/checkbox/checkbox.js";
+import "@awesome.me/webawesome/dist/components/dropdown/dropdown.js";
+import "@awesome.me/webawesome/dist/components/dropdown-item/dropdown-item.js";
 import "@awesome.me/webawesome/dist/components/input/input.js";
 import "@awesome.me/webawesome/dist/components/slider/slider.js";
 import "@awesome.me/webawesome/dist/components/spinner/spinner.js";
@@ -51,6 +53,31 @@ export function button(text: TemplateResult | string, options: ButtonOptions = {
 /** A download: a secondary button that links to the file. */
 export function download(text: string, href: string, options: Omit<ButtonOptions, "href" | "download"> = {}): TemplateResult {
   return button(text, { ...options, href, download: true });
+}
+
+// --- DownloadMenu ----------------------------------------------------------------------------
+
+export interface DownloadItem {
+  label: string;
+  hint: string; // what the file holds
+  url: string;
+}
+
+/** The Download button and its menu of file formats; `loading` while one of them is made. */
+export function downloadMenu(items: DownloadItem[], loading: boolean, onSelect: (url: string) => void): TemplateResult {
+  return html`<wa-dropdown
+    class="ui-download"
+    size="small"
+    placement="top-start"
+    @wa-select=${(e: CustomEvent<{ item: { value: string } }>) => onSelect(e.detail.item.value)}
+  >
+    <wa-button slot="trigger" class="ui-button secondary" size="small" variant="neutral" appearance="outlined" with-caret ?loading=${loading}
+      >Download</wa-button
+    >
+    ${items.map(
+      (item) => html`<wa-dropdown-item .value=${item.url}>${item.label}<span class="ui-download-hint">${item.hint}</span></wa-dropdown-item>`,
+    )}
+  </wa-dropdown>`;
 }
 
 // --- Toggle ----------------------------------------------------------------------------------

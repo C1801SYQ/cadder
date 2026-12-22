@@ -526,3 +526,15 @@
 .column-open .ui-icon-button.collapse-column .ui-icon {
   transform: rotate(90deg);
 }
+
+/* --- DownloadMenu ------------------------------------------------------------------------------- */
+.ui-download::part(menu) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+.ui-download-hint {
+  display: block;
+  color: var(--ink-muted);
+  font-size: var(--text-caption);
+}
