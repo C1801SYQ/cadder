@@ -283,7 +283,7 @@ def diff(
 
 
 def _check_command(ctx: typer.Context) -> None:
-    """Run the design checks and print the key numbers."""
+    """Run the design checks and print the project's key numbers."""
     project: Project = ctx.obj
     check(project)
 
@@ -293,7 +293,7 @@ def _stl_command(
     names: Annotated[list[str] | None, typer.Argument(help="Part names (default: all).")] = None,
     out: OutDir = None,
 ) -> None:
-    """Export parts to STL."""
+    """Export the printed parts to STL, into stl/."""
     project: Project = ctx.obj
     export_stls(project, names, out, log=typer.echo)
 
@@ -308,7 +308,11 @@ def _step_command(
         bool, typer.Option(help="Export parts as they are printed (default: their model frame).")
     ] = False,
 ) -> None:
-    """Export parts and assemblies to STEP."""
+    """Export parts and assemblies to STEP, into step/.
+
+    The files have exact surfaces, names, face colors and placements, and one shape per distinct part. A name
+    that is both a part and an assembly gives NAME.step and NAME_assembly.step.
+    """
     from cadder.step import export_steps
 
     project: Project = ctx.obj
@@ -324,7 +328,7 @@ def _render_command(
         typer.Option(help="Render all views (iso, rear iso, front, rear, left, right, top) to renders/inspect/."),
     ] = False,
 ) -> None:
-    """Render parts and assemblies to PNG."""
+    """Render parts and assemblies to PNG, into renders/."""
     project: Project = ctx.obj
     render_pngs(project, names, out, inspect, log=typer.echo)
 
@@ -423,8 +427,11 @@ def _fem_command(
     ] = False,
     out: OutDir = None,
 ) -> None:
-    """FEM check of parts (needs the fem extra and `fem-setup`); exit code 1 unless all pass.
-    Ends each part with its summary; the solver log goes to run.log in its results folder."""
+    """FEM check of parts, bonded checks and assembly checks (needs the fem extra and `fem-setup`).
+
+    Exits with 1 unless all pass or are marginal. Ends each part with its summary. The results are in
+    fem/results/, with the solver log in run.log of each check's folder; the verdicts are in fem/verdicts.toml.
+    """
     project: Project = ctx.obj
     from cadder.fem.quick import QUICK_DIR
     from cadder.fem.runner import RunOptions
@@ -480,7 +487,7 @@ def _fem_status_command(
         bool, typer.Option("--no-geometry", help="Skip the geometry hash (spec changes only).")
     ] = False,
 ) -> None:
-    """Show the FEM state of every part; stale verdicts are flagged."""
+    """Show the FEM state of every part and bonded check; stale verdicts are flagged."""
     project: Project = ctx.obj
     typer.echo("\n".join(fem_status(project, not no_geometry)))
 
@@ -496,8 +503,11 @@ def _fem_summary_command(
     ] = False,
     out: OutDir = None,
 ) -> None:
-    """One line per check from its recorded result: verdict, fresh or stale, governing criterion,
-    what changed since the previous run, what to doubt. Runs nothing."""
+    """Show one line per check from its recorded result. Runs nothing.
+
+    The line has the verdict, whether it is fresh or stale, the governing criterion, what changed since the
+    previous run and what to doubt.
+    """
     from cadder.fem.report import UnknownCheckError, project_summaries
     from cadder.fem.summary import line
 
@@ -514,7 +524,7 @@ def _fem_summary_command(
 def _fem_setup_command(
     force: Annotated[bool, typer.Option(help="Reinstall CalculiX even if it is installed.")] = False,
 ) -> None:
-    """Install CalculiX (conda-forge's build) for the FEM checks and show the tools they use."""
+    """Install CalculiX (conda-forge's build) for the FEM checks and show the tools they use (needs no project)."""
     install_calculix(force, log=typer.echo)
     typer.echo("\n".join(fem_tool_lines()))
 
@@ -556,7 +566,11 @@ def _plates_command(
     gap: Annotated[float, typer.Option(help="Space between parts (mm).")] = 5,
     out: OutDir = None,
 ) -> None:
-    """Lay out an assembly's printed parts on print beds: one STL per plate and parts.txt."""
+    """Lay out an assembly's printed parts on print beds: one STL per plate and parts.txt.
+
+    Each material and print profile gets plates of its own. The files go into plates/<assembly>/. Exits with 1
+    if a part doesn't fit the printer.
+    """
     from cadder.layout import pack, parse_bed, printed_parts, write_plates
 
     project: Project = ctx.obj
@@ -580,7 +594,10 @@ def _cutlist_command(
     assembly: Annotated[str, typer.Argument(help="The assembly whose cut parts to list.")],
     out: OutDir = None,
 ) -> None:
-    """List an assembly's parts cut from stock and sheet: <assembly>.csv and .txt."""
+    """List an assembly's parts cut from stock and sheet, grouped by stock with each one's total.
+
+    Printed, and written to cutlist/<assembly>.csv and .txt.
+    """
     from cadder.cutlist import cut_list, cut_list_text, write_cut_list
 
     project: Project = ctx.obj
@@ -605,7 +622,10 @@ def _docs_command(
     out: OutDir = None,
     strict: Annotated[bool, typer.Option(help="Fail on a warning.")] = False,
 ) -> None:
-    """Build the project's booklet from Markdown: HTML and PDF (needs the docs extra)."""
+    """Build the project's booklet from Markdown: HTML and PDF (needs the docs extra).
+
+    Writes index.html and <project>.pdf into build/docs/.
+    """
     project: Project = ctx.obj
     project.check_design()
     wanted = [chosen.value for chosen in formats] if formats else FORMATS
@@ -647,7 +667,7 @@ def _cutplan_command(
     """Plan how to cut an assembly's parts from stock: what to buy and how to cut it.
 
     Bars cut to length and rectangles cut from sheet (by cuts through the whole sheet, in an order
-    the plan gives). Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json.
+    the plan gives). Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json into cutplan/.
     The stock a project buys is in Project.stock; leftovers from earlier jobs are in its inventory file,
     which the plan cuts first. With an inventory, <assembly>.inventory.toml is the inventory after the
     plan (--update-inventory writes it over the inventory file). Exits with 1 if some part could not be planned.
@@ -718,7 +738,7 @@ def _bom_command(
 ) -> None:
     """List an assembly's parts and how many of each (bill of materials), sub-assemblies included.
 
-    Printed; with --format written to <assembly>.csv or .txt instead.
+    Printed; with --format written to bom/<assembly>.csv or .txt instead.
     """
     from cadder.bom import bom, bom_text, write_bom
 
@@ -793,7 +813,7 @@ def _freecad_command(
     export_only: Annotated[bool, typer.Option("--export-only", help="Write STLs and manifest, skip FreeCAD.")] = False,
     out: OutDir = None,
 ) -> None:
-    """Build the project's FreeCAD assemblies (needs FreeCAD 1.x for the build step)."""
+    """Build the project's FreeCAD assemblies into freecad/<name>.FCStd (needs FreeCAD 1.x for the build step)."""
     project: Project = ctx.obj
     from cadder.freecad.export import build_assembly, export_assembly
 
@@ -828,7 +848,10 @@ def _drilling_command(
     names: Annotated[list[str] | None, typer.Argument(help="Board names (default: all).")] = None,
     out: OutDir = None,
 ) -> None:
-    """Write drilling templates of the project's boards (1:1 SVG and A0 PDF, A4 sheets, hole table)."""
+    """Write drilling templates of the project's boards (Project.drilled_boards), into drawings/.
+
+    A 1:1 template as SVG and as a PDF centered on A0, A4 dimension sheets and a hole table.
+    """
     project: Project = ctx.obj
     project.check_design()
     write_drilling(project, names, out)

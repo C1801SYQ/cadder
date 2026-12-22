@@ -6,10 +6,8 @@ import subprocess
 from datetime import date
 from pathlib import Path
 
+import cli_reference
 import pytest
-from demo.project import PROJECT
-
-from cadder.cli import make_app
 
 ROOT = Path(__file__).resolve().parents[1]
 RFCS = ROOT / "docs" / "rfc"
@@ -95,22 +93,28 @@ def test_rfc_index_lists_every_rfc_with_its_state() -> None:
     assert listed == {str(path.relative_to(RFCS)): _header(path)["State"].strip("*") for path in _rfcs()}
 
 
-@pytest.mark.parametrize("name", ["design", "guide"])
+@pytest.mark.parametrize("name", ["cpsk", "design", "guide", "reference", "reference/api"])
 def test_index_lists_every_document(name: str) -> None:
     folder = ROOT / "docs" / name
     listed = set(
         re.findall(r"^\| \[`.+?`\]\((.+?)\)", (folder / "README.md").read_text(encoding="utf-8"), re.MULTILINE)
     )
-    assert listed == {path.name for path in folder.glob("*.md")} - {"README.md"}
+    documents = {path.name for path in folder.iterdir() if path.suffix in (".md", ".rst")} - {"README.md"}
+    folders = {f"{path.parent.name}/README.md" for path in folder.glob("*/README.md")}
+    assert listed == documents | folders
 
 
-def test_reference_lists_every_command() -> None:
-    app = make_app(PROJECT)
-    commands = {command.name for command in app.registered_commands} | {group.name for group in app.registered_groups}
-    reference = (ROOT / "docs" / "reference" / "cli.md").read_text(encoding="utf-8")
-    rows = re.findall(r"^\| (`.+?`(?:, `.+?`)*) \|", reference, re.MULTILINE)
-    listed = {name for row in rows for name in re.findall(r"`([a-z-]+)", row)}
-    assert listed == commands | {"init"}  # `init` needs no project, so the app doesn't have it
+@pytest.mark.parametrize(
+    "page", sorted((ROOT / "docs" / "reference" / "api").glob("*.rst")), ids=lambda page: page.stem
+)
+def test_api_page_documents_the_module_it_is_named_after(page: Path) -> None:
+    module = f"cadder.{page.stem}"
+    assert page.read_text(encoding="utf-8") == f"{module}\n{'=' * len(module)}\n\n.. automodule:: {module}\n"
+
+
+def test_command_line_reference_is_current() -> None:
+    written = (ROOT / "docs" / "reference" / "cli.md").read_text(encoding="utf-8")
+    assert written == cli_reference.reference(), "run `make cli-reference`"
 
 
 def test_reference_lists_every_environment_variable() -> None:

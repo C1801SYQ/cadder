@@ -45,7 +45,7 @@ class Tolerances:
     nut_wall: float = 2.0  #: plastic that backs a pressed-in nut (takes the thrust or pull)
 
     def bolt_hole_dia(self, size: float) -> float:
-        """Clearance hole for an M``size`` bolt."""
+        """Clearance hole for a metric bolt of ``size`` mm (5: M5)."""
         return size + self.bolt
 
     def nut_trap_across_flats(self, size: float) -> float:
@@ -95,7 +95,7 @@ def nut_slot(
     extra_thickness: float = 0,
     tol: Tolerances | None = None,
 ) -> Solid:
-    """Pocket for an M``size`` nut, centered on the nut's center.
+    """Pocket for a metric nut of ``size`` mm (5: M5), centered on the nut's center.
 
     ``axis``: the bolt's axis (``"x"``, ``"y"`` or ``"z"``); ``entrance``: the direction the
     nut is pressed in from, as a signed axis (``"+z"``, ``"-x"``...): the pocket's floor lies

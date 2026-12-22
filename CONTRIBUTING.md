@@ -16,6 +16,7 @@ built from source with Eigen and Boost, and WeasyPrint prints booklets with Pang
 
 ```bash
 make develop                         # .venv on pyenv's Python 3.14, all extras, CalculiX
+make docs-site                       # the documentation as a site, in build/docs-site
 make check test                      # strict types, lint, dependencies (deptry), tests (on the fixture project)
 make test-cpsk-core                  # cpsk_core's tests on FreeCAD's Python 3.11
 make freecad-addon                   # link the CPSK addon into FreeCAD's Mod folder
@@ -41,7 +42,7 @@ cd studio-app && npm run dev         # the page with hot reload, its API proxied
   a project needs is made generic here first, committed with its test, and then used in the project.
 - **Every change gets a test.** `make check` and `make test` pass before it is handed over.
 - **A change that a user sees** updates its [guide](docs/guide/README.md) and the
-  [reference](docs/reference/cli.md); a new building block goes in
+  [reference](docs/reference/README.md); a new building block goes in
   [Setting up a project](docs/guide/project-setup.md#building-blocks).
 - **Check the projects you develop with.** They install cadder editable: run `make check test` there too.
 - When comparing options, give a short table of trade-offs and a recommendation.
@@ -91,7 +92,7 @@ from version 2.1.277, or 2.1.281 on Amazon Bedrock or with telemetry disabled, a
 |---|---|
 | `README.md` | A short overview: what rarely changes |
 | [`docs/guide/`](docs/guide/README.md) | How to use cadder, a file per topic |
-| [`docs/reference/`](docs/reference/cli.md) | The command line and the environment variables |
+| [`docs/reference/`](docs/reference/README.md) | The command line, the Python API and the environment variables |
 | [`docs/design/`](docs/design/README.md) | How cadder works, and why: the definitive source on the design |
 | [`docs/decisions.md`](docs/decisions.md) | Which choices were made |
 | [`docs/rfc/`](docs/rfc/README.md) | What is proposed, and the archive |
@@ -104,7 +105,22 @@ from version 2.1.277, or 2.1.281 on Amazon Bedrock or with telemetry disabled, a
 - Don't store vendor datasheets or drawings in the repository (copyright); record the values for
   the specific parts used and note where they came from.
 
-`tests/test_documentation.py` checks links, indexes, and that the reference lists every command and variable.
+`tests/test_documentation.py` checks links, indexes, and that the reference is complete and current.
+
+### The documentation site
+
+`make docs-site` builds `docs/` as a site with Sphinx and MyST into `build/docs-site/index.html`. Warnings are
+errors, and CI builds it too. It is not published yet. It has nothing to do with `cadder docs`, which builds the
+booklet of a project.
+
+- **Write for GitHub.** The files are plain Markdown with relative links, no Sphinx directives. What only the site
+  needs is in `docs/conf.py`: it turns links that leave `docs/` into links to GitHub.
+- **The navigation is the index tables.** A new document gets a row in the `README.md` of its folder, with
+  the link in the first column.
+- **The command line reference is generated** from the commands' help. After changing a command, run
+  `make cli-reference` and commit `docs/reference/cli.md`; don't edit that file.
+- **The API reference is built from the docstrings,** which are reStructuredText. A new public module gets a page in
+  `docs/reference/api/` and a row in its [index](docs/reference/api/README.md).
 
 ## RFCs and decisions
 

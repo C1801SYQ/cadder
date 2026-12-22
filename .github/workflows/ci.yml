@@ -1,4 +1,4 @@
-# `make check` and `make test` on every pull request and on every push to master.
+# `make check`, `make docs-site` and `make test` on every pull request and on every push to master.
 name: CI
 
 on:
@@ -28,6 +28,19 @@ jobs:
         with:
           enable-cache: true
       - run: make check
+
+  docs-site:
+    name: make docs-site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@v10.4.2  # publishes no major-version tag
+        with:
+          enable-cache: true
+      - run: make docs-site
 
   test:
     name: make test
