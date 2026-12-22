@@ -1,4 +1,4 @@
-"""Cut plans: how much stock a project needs and how to cut it (RFC ``docs/rfc/cutplan.md``).
+"""Cut plans: how much stock a project needs and how to cut it (``docs/design/cutplan.md``).
 
 This package holds what the command line and the studio share: it computes and renders to text
 and bytes, and does no I/O of its own.

@@ -172,8 +172,8 @@ process is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 ## 5. CAD conventions
 
 A project's CAD is a Python package built on cadder. Geometry comes from `cadder.cad` (OpenSCAD
-semantics on exact OpenCASCADE solids; geometry-backend RFC:
-[`docs/rfc/geometry-backend.md`](docs/rfc/geometry-backend.md)). The
+semantics on exact OpenCASCADE solids; see
+[`docs/design/geometry.md`](docs/design/geometry.md)). The
 building blocks are in [`README.md`](README.md).
 
 - **Where code goes:** anything another CAD project could use as is (a helper, a part or
@@ -199,7 +199,7 @@ building blocks are in [`README.md`](README.md).
   that function as its `builder` and, when the model frame isn't the print bed, a `print_pose`
   that turns it there (flat face on z = 0); `part.solid()` is the model, `part.print_solid()` the
   STL. Use a `cadder.part.PrintedPart` once it has a print profile, material and FEM data
-  ([`CONTRIBUTING.md`](CONTRIBUTING.md#fem-checks)), a plain `Part` until then. A non-printed part
+  ([`CONTRIBUTING.md`](CONTRIBUTING.md#3-fem-checks)), a plain `Part` until then. A non-printed part
   of a known material (a plate, a purchased part in a check) is a `MaterialPart`; a bought part
   is a `PurchasedPart`. A part that is not printed says how it is made with its `kind` (C9):
   `PartKind.CUT` (stock cut to length; `cadder.hardware` stock for a plain piece), `SHEET` (cut

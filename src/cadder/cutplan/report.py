@@ -1,4 +1,4 @@
-"""A cut plan as text, CSV and plain data (the JSON the studio will read, RFC cutplan §6a).
+"""A cut plan as text, CSV and plain data (the JSON a web page can draw it from).
 
 Every function returns a string or a dict: writing files is the caller's (:func:`write_cut_plan`).
 """

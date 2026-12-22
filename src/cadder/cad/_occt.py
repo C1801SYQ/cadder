@@ -11,7 +11,7 @@ Colors are kept per face: a face a boolean splits keeps its color, a face a tool
 the tool's, as OpenSCAD does. ``fn=`` is accepted and ignored: circles are exact in the B-rep,
 and the tessellation tolerance (``CADDER_MESH_TOL``) says how finely meshes cut them.
 
-Known differences from OpenSCAD (``docs/rfc/geometry-backend.md``): round holes are exact, not
+Known differences from OpenSCAD (``docs/design/geometry.md``): round holes are exact, not
 polygons; ``linear_extrude`` has no twist or scale.
 
 OpenCASCADE can get a boolean of 3D solids wrong without saying so (tangent or nearly coincident

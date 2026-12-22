@@ -1,6 +1,18 @@
 # RFC: a B-rep geometry backend (STEP export), beside or instead of PythonSCAD
 
-Status: **draft, refined; phases 1–5 done (occt is the only backend; PythonSCAD removed, #41)** (2026-12-18). Scope decisions are below; phases in §6.
+| | |
+|---|---|
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
+| **Created** | 2026-12-11 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C15 ([`decisions.md`](../../decisions.md)) |
+| **Issues** | [#41](https://github.com/shevron/cadder/issues/41), [#42](https://github.com/shevron/cadder/issues/42), [#44](https://github.com/shevron/cadder/issues/44), [#46](https://github.com/shevron/cadder/issues/46), [#47](https://github.com/shevron/cadder/issues/47), [#48](https://github.com/shevron/cadder/issues/48) |
+| **Design** | [`design/geometry.md`](../../design/geometry.md) |
+| **Split** | Phase 6 (FEM from the B-rep) is its own RFC: [`fem-from-brep.md`](../fem-from-brep.md) |
+
+> An archived record: it says what was proposed and learned, not how cadder works now. Phases 0–5 are
+> done. Not built from decision 2: the `.native` escape hatch (issue 42 decides it).
 
 **Decisions so far** (all but the build-time budget, §8)
 

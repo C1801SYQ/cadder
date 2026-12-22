@@ -4,7 +4,7 @@ Parts, hardware and projects import their geometry from here, never from a geome
 (``build123d`` is imported by the backend modules alone; ruff's TID251 enforces it). The names,
 arguments and units are OpenSCAD's: millimeters and degrees, ``center=``, ``d=``/``r=``,
 ``rotate`` as X-then-Y-then-Z Euler angles, ``.align(4×4 matrix)``. The solids are exact
-(OpenCASCADE B-reps, through build123d); the RFC is ``docs/rfc/geometry-backend.md``.
+(OpenCASCADE B-reps, through build123d); see ``docs/design/geometry.md``.
 """
 
 from cadder.cad._errors import BooleanError

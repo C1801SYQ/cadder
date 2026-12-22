@@ -1,4 +1,4 @@
-"""The data model of a cut plan (RFC cutplan §5): what to buy and where each piece and cut is.
+"""The data model of a cut plan: what to buy and where each piece and cut is.
 
 Plain frozen data, in mm. A *board* is a bar (:class:`Bar`) or a sheet (:class:`Sheet`); a
 :class:`GroupPlan` holds the boards of one stock as layouts with a count (identical boards are one

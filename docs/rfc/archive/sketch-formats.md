@@ -1,6 +1,18 @@
 # Parametric 2D sketch formats (research for C2; outcome: C3)
 
-**Outcome (C3, [`decisions.md`](decisions.md)):** stay with SVG; designers export solved sketches from their CAD tool. The
+| | |
+|---|---|
+| **State** | **SUPERSEDED** |
+| **Version** | 1.0 |
+| **Created** | 2026-11-23 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C2, C3 ([`decisions.md`](../../decisions.md)) |
+| **Superseded by** | [`parametric-sketch-format.md`](parametric-sketch-format.md) |
+
+> An archived record: it says what was proposed and learned, not how cadder works now. Research from
+> before the RFC process.
+
+**Outcome (C3, [`decisions.md`](../../decisions.md)):** stay with SVG; designers export solved sketches from their CAD tool. The
 Python constraint-sketch trial (bottom) was rejected and its code removed. Future option:
 automate FreeCAD export (option E/F below).
 

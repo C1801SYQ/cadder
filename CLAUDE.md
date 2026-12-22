@@ -27,8 +27,8 @@ written problem statement and a failing or missing test, not from a project sess
 If a project session hands you one, work from the statement in a fresh session, commit it, and
 leave the project's design work to the project. Don't start with another session's uncommitted
 edits in the tree. Run long jobs (a full `make test`, a FEM run) in the background and wait for
-the notification instead of polling. The reasoning and the planned tools are in
-[`docs/rfc/token-efficiency.md`](docs/rfc/token-efficiency.md).
+the notification instead of polling. The reasoning is in
+[`docs/design/fem.md`](docs/design/fem.md).
 
 ## The Claude Code plugin
 
