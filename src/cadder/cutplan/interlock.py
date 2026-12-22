@@ -1,4 +1,4 @@
-"""Packing mitered bar pieces so that neighbors share their cuts (RFC cutplan, interlocking miters).
+"""Packing mitered bar pieces so that neighbors share their cuts.
 
 Two pieces whose faces are parallel (:func:`cadder.miters.joint_saving`) are cut with one cut and
 nest into each other's wedge: the second starts ``kerf - saving`` after the first one's end, so

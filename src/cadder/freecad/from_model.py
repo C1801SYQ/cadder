@@ -1,4 +1,4 @@
-"""A FreeCAD assembly derived from an assembly model (RFC ``docs/rfc/studio.md`` §4.11).
+"""A FreeCAD assembly derived from an assembly model (``docs/design/freecad.md``).
 
 :func:`from_assembly` turns an :class:`~cadder.assembly.Assembly` built with parameter values
 into a :class:`~cadder.freecad.model.FreeCadAssembly`:

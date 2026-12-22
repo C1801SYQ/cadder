@@ -1,12 +1,18 @@
 # RFC: assemblies by connected handles, and cadder studio (a web GUI for cadder projects)
 
-Status: **agreed; done** (phases 1–8, 2026-12-02). Decisions are in §2; what is left is in
-§9.
+| | |
+|---|---|
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
+| **Created** | 2026-12-01 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C4 ([`decisions.md`](../../decisions.md)); G1–G18 below |
+| **Design** | [`design/object-model.md`](../../design/object-model.md), [`design/studio.md`](../../design/studio.md), [`design/freecad.md`](../../design/freecad.md) |
 
-Written while cadder was developed inside the [plotzker](https://github.com/shevron/plotzker)
-repository. plotzker, a pen plotter and cadder's first project, is named where migrating it
-shaped the design; its gantry and carriage are the running examples. The decision is cadder's C4
-([`../decisions.md`](../decisions.md)).
+> An archived record: it says what was proposed and learned, not how cadder works now. Phases 1–8 were
+> done on 2026-12-02. The ideas of §9 are not planned; one that is taken up gets its own RFC.
+> Written while cadder was developed inside the [plotzker](https://github.com/shevron/plotzker)
+> repository, whose gantry and carriage are the running examples.
 
 ## 1. Goal
 
@@ -202,7 +208,7 @@ A part's geometry and handles are in one **model frame**, the one its author bui
 (the handles become left-handed, which mating supports), `mirror_of` set for the FEM.
 
 The geometry is the same, so FEM verdicts should stay valid. If their hashes change with the
-serialized spec, the parts are re-checked as for any spec change ([CONTRIBUTING §FEM checks](../../CONTRIBUTING.md#fem-checks)).
+serialized spec, the parts are re-checked as for any spec change ([CONTRIBUTING §FEM checks](../../../CONTRIBUTING.md#3-fem-checks)).
 
 ### 4.4 Hardware is parts
 
@@ -531,7 +537,7 @@ One panel for every part; what it shows follows the part's class (its `to_dict()
 | Selection | Shows |
 |---|---|
 | Any part instance | path; part name, class, description; volume, bbox; source module; handles (kind, size, position); connections (to which handle of which node, joint, value, limits); quantity in the current assembly |
-| … a printed part | + material, profile, build direction, mass estimate, STL and STEP downloads; its FEM check: verdict, fresh or stale, the latest result's criteria and pictures, a button that runs it ([FEM](../fem.md#running-a-check)) |
+| … a printed part | + material, profile, build direction, mass estimate, STL and STEP downloads; its FEM check: verdict, fresh or stale, the latest result's criteria and pictures, a button that runs it ([FEM](../../fem.md#running-a-check)) |
 | … a purchased part | + its fields (size, length, standard) |
 | Assembly | description, parameters, BOM (click a row to highlight those instances), exposed handles, check results, STEP, BOM and plates downloads |
 
@@ -659,7 +665,7 @@ grounded at their positions); the carriage connects to the beam through a refere
 - **Handles drifting from geometry**, now that they are declared next to it rather than carried
   by it: `handle_problems` on every registered part in the project's tests.
 - **FEM verdict hashes** may change with the serialized spec (`analysis` → `print_pose`): the
-  parts are re-checked ([CONTRIBUTING §FEM checks](../../CONTRIBUTING.md#fem-checks)); the geometry itself doesn't change.
+  parts are re-checked ([CONTRIBUTING §FEM checks](../../../CONTRIBUTING.md#3-fem-checks)); the geometry itself doesn't change.
 - **Handle convention migration:** plotzker's existing handles have their own conventions, and
   ~50 `.align()` calls rely on them. Mitigated by `place()` and by migrating one assembly at a
   time with the renders compared (the diff tool shows any moved instance).

@@ -1,4 +1,4 @@
-"""The cut plan as drawings: a PDF to print and take to the saw (RFC cutplan §7).
+"""The cut plan as drawings: a PDF to print and take to the saw.
 
 Pages are landscape sheets of the chosen paper: first what to buy and the parts' numbers, then the
 bars and sheets of each stock, each drawn to scale with its pieces numbered, its cuts numbered and

@@ -1,4 +1,4 @@
-// cadder studio: browse a cadder project's assemblies and parts in 3D (RFC docs/rfc/studio.md §5).
+// cadder studio: browse a cadder project's assemblies and parts in 3D (docs/design/studio.md).
 
 // the theme without Web Awesome's native element styles (the toolbar's buttons are plain)
 import "@awesome.me/webawesome/dist/styles/layers.css";

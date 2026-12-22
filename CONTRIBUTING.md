@@ -129,7 +129,11 @@ values with where and when they were measured.
 
 - A README holds what rarely changes; anything tied to the progress of the work goes in a status
   file or issues. Prefer tables for comparisons and decisions.
-- Longer research, procedures and results go in `docs/<topic>.md`, linked from the README.
+- Guides, procedures and results go in `docs/<topic>.md`, linked from the README.
+- How cadder works, and why, is in [`docs/design/`](docs/design/README.md), the definitive source on
+  the design: a change that makes a document there wrong updates it in the same pull request.
+- A change that needs agreement before it is built starts as an RFC; states, versions and the
+  archive are described in [`docs/rfc/README.md`](docs/rfc/README.md).
 - Don't store vendor datasheets or drawings in a repository (copyright); record the values for
   the specific parts used and note where they came from.
 - cadder's docs are generic: a project's examples, decisions and data belong in the project.

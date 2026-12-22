@@ -1,4 +1,4 @@
-"""Solving a CPSK sketch with FreeCAD's PlaneGCS solver (``planegcs``; RFC §7.3)."""
+"""Solving a CPSK sketch with FreeCAD's PlaneGCS solver (``planegcs``; ``docs/design/cpsk.md``)."""
 
 import math
 from collections.abc import Mapping

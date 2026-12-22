@@ -1,6 +1,15 @@
 # RFC: a BOM that other tools can use (names, descriptions, IPNs)
 
-Status: **reviewed 2026-12-06 (decisions in §7); implemented, the ledger (§6 step 4, `cadder.ledger`) included.** The decision is cadder's C13 ([`../decisions.md`](../decisions.md)).
+| | |
+|---|---|
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
+| **Created** | 2026-12-06 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C13 ([`decisions.md`](../../decisions.md)) |
+| **Design** | [`design/bom.md`](../../design/bom.md) |
+
+> An archived record: it says what was proposed and learned, not how cadder works now.
 
 ## 1. Problem
 

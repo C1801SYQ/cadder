@@ -2,10 +2,16 @@
 
 | | |
 |---|---|
-| **Status** | Plan accepted (decisions D1–D9: 2026-11-23). All phases done ([phase 0 results](freecad-conventions.md)); the addon: [README](../../freecad-addon/CPSK/README.md) |
-| **Date** | 2026-11-23 |
-| **Implements** | [RFC](../rfc/parametric-sketch-format.md) §4 step 3 and §8; [spec 0.1](spec-0.1.md) |
-| **Target** | FreeCAD 1.1 (installed here: 1.1.3, Python 3.11.14) |
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
+| **Created** | 2026-11-23 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | D1–D9, below |
+| **Implements** | [`parametric-sketch-format.md`](parametric-sketch-format.md) §4 step 3 and §8; [CPSK 0.1](../../cpsk/spec-0.1.md) |
+| **Target** | FreeCAD 1.1 (1.1.3, Python 3.11.14) |
+| **Design** | [`design/cpsk.md`](../../design/cpsk.md) |
+
+> An archived record: it says what was proposed and learned, not how cadder works now.
 
 ## 1. Goal
 
@@ -223,7 +229,7 @@ unless an id was kept from an earlier import (decision D4).
 | `Tangent` / `Perpendicular` via a point (P, E) or (E, E, P), `Perpendicular` between two curves or at the end points of two lines or two arcs, `Angle` via a point or with PosIds, `Distance` with circles or arcs (FreeCAD 1.x), arc length, `InternalAlignment`, `SnellsLaw`, `Weight` | Unsupported in 0.1 (spec Appendix A, A12) |
 
 Phase 0 verified every row: FreeCAD 1.1.3 and `cadder.cpsk` solve all 39 test cases to the same
-geometry, and the signs and directions match spec §9.3 ([results](freecad-conventions.md)).
+geometry, and the signs and directions match spec §9.3 ([results](../../cpsk/freecad-conventions.md)).
 
 ### 4.3 Expressions
 
@@ -284,7 +290,7 @@ D1–D7 were accepted on 2026-11-23; D8 (from phase 0) and D9 (from phase 3) wer
 | **4. GUI and install** ✅ | Import/export registration, dialogs, `make freecad-addon` (link into `Mod`), `package.xml`. | Import and export work from the File menu in FreeCAD 1.1 on macOS |
 | **5. Docs** ✅ | Addon README, cadder docs, spec updates from phase 0, STATUS tasks. | Docs describe install and use; open spec issues updated |
 
-**As built (phase 5):** the [addon README](../../freecad-addon/CPSK/README.md) describes
+**As built (phase 5):** the [addon README](../../../freecad-addon/CPSK/README.md) describes
 installation, use, coverage and round-trip behaviour; the spec's open issues have the findings
 (A6, A11, A12) and two new issues for confirmation (A15: FreeCAD unit names as identifiers,
 A16: canonical arc angles); the RFC's §8 TBD is resolved.

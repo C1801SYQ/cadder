@@ -1,16 +1,18 @@
 # RFC: fewer tokens per FEM design iteration
 
-Status: **accepted, partially implemented** (2026-12-09; §3 implemented 2026-12-09).
+| | |
+|---|---|
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
+| **Created** | 2026-12-09 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C14 ([`decisions.md`](../../decisions.md)) |
+| **Issues** | [#23](https://github.com/shevron/cadder/issues/23), [#24](https://github.com/shevron/cadder/issues/24), [#25](https://github.com/shevron/cadder/issues/25) |
+| **Design** | [`design/fem.md`](../../design/fem.md) |
+| **Split** | §4 (a third mesh in the same run) is its own RFC: [`fem-third-mesh.md`](../fem-third-mesh.md) |
 
-| § | Change | Status |
-|---|---|---|
-| 5 | Keep solver work out of design sessions | implemented (instructions, PR #21) |
-| 6 | Don't poll long jobs | implemented (instructions, PR #21) |
-| 7 | Design for the FEM check, don't iterate on it | implemented (instructions, PR #21) |
-| 3 | `cadder fem-summary` and a short run output | implemented ([#23](https://github.com/shevron/cadder/issues/23)) |
-| 2 | `cadder fem --quick` | implemented, [#24](https://github.com/shevron/cadder/issues/24) |
-| 1 | Memory pool, `cadder fem --stale`, multi-part analyst | accepted, [#25](https://github.com/shevron/cadder/issues/25) |
-| 4 | Converge in the same run (automatic third mesh) | deferred, no work planned |
+> An archived record: it says what was proposed and learned, not how cadder works now. §1–§3 and
+> §5–§7 are done.
 
 Origin: an analysis of the Claude Code session logs of cadder, plotzker and attic-door for
 2026-12-02 to 12-09 (about 171 M input-equivalent token units: cache reads ×0.1, cache writes

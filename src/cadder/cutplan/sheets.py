@@ -1,4 +1,4 @@
-"""Two-dimensional packing: rectangles cut from sheets by guillotine cuts (RFC cutplan §4.2).
+"""Two-dimensional packing: rectangles cut from sheets by guillotine cuts.
 
 Lengths are whole units of 0.01 mm (:func:`cadder.cutplan.bars.units`). The kerf is built in the
 usual exact way: every piece, and the sheet's usable area, is made larger by one kerf, so that

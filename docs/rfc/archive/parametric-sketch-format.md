@@ -2,12 +2,18 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
-| **Format version** | 0.1 |
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
 | **Created** | 2026-11-23 |
-| **Related** | [`../sketch-formats.md`](../sketch-formats.md) (prior research; decisions C2/C3) |
-| **Specification** | [`../cpsk/spec-0.1.md`](../cpsk/spec-0.1.md) (draft) |
-| **Implementation** | Reader: `cadder.cpsk`. FreeCAD plugin: [plan](../cpsk/freecad-plugin-plan.md), [addon](../../freecad-addon/CPSK/README.md) |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C3 ([`decisions.md`](../../decisions.md)) |
+| **Supersedes** | [`sketch-formats.md`](sketch-formats.md) |
+| **Design** | [`design/cpsk.md`](../../design/cpsk.md) |
+| **Specification** | [CPSK 0.1](../../cpsk/spec-0.1.md), a draft with a version of its own |
+
+> An archived record: it says what was proposed and learned, not how cadder works now. The reader,
+> the solver and the FreeCAD addon are built. Points marked TBD here are settled or listed as open
+> issues in the specification.
 
 ## Abstract
 
@@ -50,7 +56,7 @@ human and AI designers work on the same sketches.
 ## 2. Prior art
 
 No open, documented format for parametric 2D sketches is known to meet the requirements in
-§3. [`../sketch-formats.md`](../sketch-formats.md) has the full survey; in short:
+§3. [`../sketch-formats.md`](sketch-formats.md) has the full survey; in short:
 
 | Format | Limitation |
 |---|---|
@@ -64,7 +70,7 @@ No open, documented format for parametric 2D sketches is known to meet the requi
 ### 2.1 Relation to earlier decisions
 
 Decision C3 (plotzker's D24 at the time) kept plain SVG after rejecting two alternatives (see
-[`../sketch-formats.md`](../sketch-formats.md)):
+[`../sketch-formats.md`](sketch-formats.md)):
 
 - **Option B** (sketches written in a Python DSL on a solver): rejected because it gives no
   visual editing and little over plain PythonSCAD.
@@ -365,7 +371,7 @@ The plugin uses a FreeCAD-specific namespace (§6.3) for deactivated constraints
 readers skip as extension content. Converted external geometry is exported as blocked construction geometry
 and needs no marking. Other details that improve round-tripping (identifiers, metadata,
 variable limits, formulas as written) are kept on the FreeCAD side, in a hidden property of the
-sketch, rather than in the file ([plan](../cpsk/freecad-plugin-plan.md), decisions D4, D6).
+sketch, rather than in the file ([plan](freecad-plugin-plan.md), decisions D4, D6).
 
 ## 9. Testing
 

@@ -1,4 +1,4 @@
-// The print plates of the shown assembly (RFC §5.4): laid out on request, drawn from above, and
+// The print plates of the shown assembly: laid out on request, drawn from above, and
 // downloaded as a zip of one STL per plate.
 
 import { html, nothing, svg, type TemplateResult } from "lit";

@@ -1,4 +1,4 @@
-// The Changes tab: a design diff between two revisions (RFC docs/rfc/studio.md §5.5). In the
+// The Changes tab: a design diff between two revisions (docs/design/studio.md). In the
 // studio it picks the revisions and runs the diff on the server; in the single-file report
 // (report.ts) it shows the diff embedded in the page.
 

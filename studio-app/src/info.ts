@@ -1,4 +1,4 @@
-// The right panel: what the selection is (RFC §5.3).
+// The right panel: what the selection is.
 
 import { html, nothing, type TemplateResult } from "lit";
 import { assemblyDownloadUrl, partDownloadUrl, type DownloadFormat, type ConnectionData, type NodeData, type PartInfo, type SceneData } from "./api";

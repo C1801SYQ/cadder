@@ -1,7 +1,17 @@
 # RFC: cut plans: how much stock a project needs and how to cut it
 
-Status: **proposed 2026-12-17** (not yet reviewed). If accepted it becomes cadder's C17
-([`../decisions.md`](../decisions.md)).
+| | |
+|---|---|
+| **State** | **IMPLEMENTED** |
+| **Version** | 1.0 |
+| **Created** | 2026-12-17 |
+| **Updated** | 2026-12-22 |
+| **Decisions** | C19 ([`decisions.md`](../../decisions.md)); it was drafted as C17, which went to another decision |
+| **Design** | [`design/cutplan.md`](../../design/cutplan.md) |
+| **Split** | Phase 3d (the studio's section) is its own RFC: [`cutplan-studio.md`](../cutplan-studio.md) |
+
+> An archived record: it says what was proposed and learned, not how cadder works now. Accepted by
+> the owner on 2026-12-22, after phases 0–3c and 3e–3g were built, with the recommendations of §11.
 
 ## 1. Problem
 

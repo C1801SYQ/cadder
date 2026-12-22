@@ -11,7 +11,7 @@ cadder diff --open             # same, and open the HTML report
 ```
 
 Needs the `diff` extra (`cadder[diff]`: numpy, manifold3d). The same diff runs in cadder
-studio's **Changes** tab (`cadder studio`, [RFC §5.5](rfc/studio.md)): pick the two revisions, Compare; it
+studio's **Changes** tab (`cadder studio`, [design](design/studio.md#the-design-diff)): pick the two revisions, Compare; it
 shows what the report shows, and the Browse tree marks the changed parts, assemblies and nodes.
 
 ## What it prints

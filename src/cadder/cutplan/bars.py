@@ -1,4 +1,4 @@
-"""One-dimensional packing: pieces cut from bars, with the saw's kerf (RFC cutplan §4.1).
+"""One-dimensional packing: pieces cut from bars, with the saw's kerf.
 
 Lengths are whole units of 0.01 mm (:func:`units`), so no comparison needs a tolerance. A piece
 takes its length plus one kerf, and a bar holds its usable length plus one kerf (the last cut of a

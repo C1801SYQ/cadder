@@ -1,11 +1,11 @@
-"""CPSK document → FreeCAD sketch (plugin plan §4, phase 3).
+"""CPSK document → FreeCAD sketch (``docs/cpsk/freecad-mapping.md``).
 
 :func:`from_document` turns a document into a :class:`~cpsk_freecad.sketch_data.SketchData`
 (the same plain data the exporter reads), so the mapping runs without FreeCAD;
 :func:`import_sketch` creates the sketch and its VarSet from it in a FreeCAD document.
 
 - Primitives become geometry in document order (GeoId = index); constraints are added in
-  document order with FreeCAD's argument forms (plan §4.2, read backwards).
+  document order with FreeCAD's argument forms (the same mapping, read backwards).
 - Variables become properties of one ``App::VarSet`` per imported sketch (D2): ``length`` →
   ``App::PropertyDistance``, ``angle`` → ``App::PropertyAngle``, ``number`` →
   ``App::PropertyFloat``. Formulas other than a plain number become FreeCAD expressions.
@@ -246,7 +246,7 @@ class _Importer:
         root = self.document.root
         for attribute, unit in (("unit-length", "mm"), ("unit-angle", "deg")):
             if (root.get(attribute) or unit) != unit:
-                message = f"only {unit} documents can be imported ({attribute}, plan D8)"
+                message = f"only {unit} documents can be imported ({attribute}, rule D8)"
                 self.errors.append(error(Stage.LOAD, "unit", message, line=root.line))
         if self.errors:
             raise CpskLoadError(self.errors)
