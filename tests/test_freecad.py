@@ -1,9 +1,12 @@
 """FreeCAD assemblies: export (shared shapes, manifest) and, with FreeCAD, the build."""
 
+import importlib.util
 import json
 import operator
 import os
 import subprocess
+import sys
+import types
 import xml.etree.ElementTree as ET
 import zipfile
 from functools import reduce
@@ -14,8 +17,8 @@ from demo.project import SLIDE
 from demo.slide import RAIL, SLED, SLED_ASSEMBLY
 
 from cadder.assembly import Assembly, AssemblyBuilder, Slider
-from cadder.cad import BACKEND, cube
-from cadder.freecad import Body, Component, FreeCadAssembly, Joint
+from cadder.cad import cube
+from cadder.freecad import Body, Component, FreeCadAssembly, Joint, export
 from cadder.freecad.export import BUILD_SCRIPT, build_assembly, export_assembly, shared_name
 from cadder.freecad.from_model import from_assembly
 from cadder.testing import bounding_box
@@ -53,7 +56,6 @@ def test_congruent_components_share_one_stl(tmp_path: Path) -> None:
     assert manifest["output"] == str(tmp_path / "Slide.FCStd")
 
 
-@pytest.mark.skipif(BACKEND != "occt", reason="B-rep shapes need the occt backend")
 def test_congruent_components_share_one_brep(tmp_path: Path) -> None:
     manifest = json.loads(export_assembly(SLIDE, tmp_path, log=lambda _: None).read_text())
     entries = {c["name"]: c for c in manifest["components"]}
@@ -113,8 +115,8 @@ def test_origins_open_hidden(tmp_path: Path) -> None:
     with zipfile.ZipFile(out) as fcstd:
         document = ET.fromstring(fcstd.read("Document.xml"))
         gui = ET.fromstring(fcstd.read("GuiDocument.xml"))
-    types = {o.get("name"): o.get("type") for o in document.iter("Object") if o.get("type")}
-    origins = {name for name, kind in types.items() if kind in _ORIGIN_TYPES}
+    object_types = {o.get("name"): o.get("type") for o in document.iter("Object") if o.get("type")}
+    origins = {name for name, kind in object_types.items() if kind in _ORIGIN_TYPES}
     assert len(origins) >= 4 * 3  # one origin with 3 axes, 3 planes and a point per part
 
     def visibility(element: ET.Element | None) -> str | None:
@@ -295,7 +297,7 @@ def _placed_shapes(fcstd: Path) -> dict[str, dict[str, object]]:
     return json.loads(out.read_text())
 
 
-@pytest.mark.skipif(not _has_freecad() or BACKEND != "occt", reason="FreeCAD or the occt backend missing")
+@pytest.mark.skipif(not _has_freecad(), reason="FreeCAD not installed")
 @pytest.mark.parametrize("assembly", ["slide", "sleds"])
 def test_every_component_is_the_exact_solid_where_cadder_has_it(assembly: str, tmp_path: Path) -> None:
     """The B-rep file, its placement and the shared masters together put each component's exact
@@ -349,8 +351,6 @@ def test_the_gui_opens_the_shapes_visible_and_colored(brep: bool, tmp_path: Path
     """FreeCAD's GUI (without a window) accepts the file's ``GuiDocument.xml`` and opens it as built:
     the shapes show in their components' colors, the joints and origins are hidden, the assembly
     solves. Without a readable ``GuiDocument.xml`` the colors and visibility are lost."""
-    if brep and BACKEND != "occt":
-        pytest.skip("B-rep shapes need the occt backend")
     try:
         gui = find_tool("freecad")
     except RuntimeError:
@@ -411,14 +411,9 @@ class _FakeDocument:
 
 def _build_module(monkeypatch: pytest.MonkeyPatch) -> object:
     """The build script imported with stand-ins for FreeCAD's modules (it runs in FreeCAD's Python)."""
-    import importlib.util
-    import sys
-    import types
-
     for name in ("FreeCAD", "Mesh", "Part", "JointObject"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     sys.modules["FreeCAD"].getResourceDir = lambda: "/nowhere"  # type: ignore[attr-defined]
-    import cadder.freecad.export as export
 
     path = Path(export.__file__).with_name(BUILD_SCRIPT)
     spec = importlib.util.spec_from_file_location("cadder_fcstd_build_under_test", path)

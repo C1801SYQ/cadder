@@ -24,6 +24,7 @@ def test_init_writes_a_project_that_passes_its_own_tests(tmp_path: Path) -> None
     names = {path.relative_to(project).as_posix() for path in written}
     assert {"pyproject.toml", ".gitignore", ".claude/settings.json", "src/widget/project.py"} <= names
     assert not any("__PACKAGE__" in path.read_text() or path.name.endswith(".tmpl") for path in written)
+    assert "AGENTS.md" in names and "CLAUDE.md" not in names  # with a CLAUDE.md, Claude Code skips AGENTS.md
     assert "src/widget/__main__.py" not in names  # `cadder` is the project's command line
 
     config = tomllib.loads((project / "pyproject.toml").read_text())
@@ -61,7 +62,7 @@ def test_init_writes_a_project_that_passes_its_own_tests(tmp_path: Path) -> None
         capture_output=True,
         text=True,
     )
-    assert types.returncode == 0, types.stdout  # pythonscad's types come from cadder's pythonscad-stubs
+    assert types.returncode == 0, types.stdout  # cadder.cad's types come from cadder itself
     lint = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "--no-cache", "."], cwd=project, capture_output=True, text=True
     )

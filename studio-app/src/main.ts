@@ -1,4 +1,4 @@
-// cadder studio: browse a cadder project's assemblies and parts in 3D (RFC docs/rfc/studio.md §5).
+// cadder studio: browse a cadder project's assemblies and parts in 3D (docs/design/studio.md).
 
 // the theme without Web Awesome's native element styles (the toolbar's buttons are plain)
 import "@awesome.me/webawesome/dist/styles/layers.css";
@@ -312,6 +312,7 @@ class CadderStudio extends LitElement {
               : nothing}
             ${this.progress[0] < this.progress[1] ? html`<span class="chip">meshes ${this.progress[0]} / ${this.progress[1]}</span>` : nothing}
             ${store.error ? renderError(store.error) : nothing}
+            ${store.downloadError ? renderError(store.downloadError) : nothing}
           </div>
         </div>
       </div>

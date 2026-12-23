@@ -3,12 +3,10 @@
 A part is one solid in its model frame (or, with ``print_frame``, as it is printed); an assembly
 is a tree of the assembly model's instances, each placed by its matrix, with every distinct part
 stored once however often it is placed, the faces' colors, and the instance paths as names
-(``gantry/carriage/wheel_0``). Needs the OpenCASCADE backend (``CADDER_BACKEND=occt``): STEP is a
-B-rep format, and PythonSCAD only has meshes.
+(``gantry/carriage/wheel_0``).
 """
 
-from __future__ import annotations
-
+import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -62,6 +60,19 @@ def _placed(node: StepNode, placement: list[list[float]]) -> StepNode:
     return StepNode(node.name, node.solid, node.children, placement, node.color, node.key, node.product)
 
 
+def assembly_stem(project: Project, name: str) -> str:
+    """The file name (without suffix) of the assembly ``name``: a part of that name has its own file."""
+    return f"{name}_assembly" if name in project.parts() else name
+
+
+def step_bytes(node: StepNode) -> bytes:
+    """The STEP file of a tree of parts, in memory."""
+    with tempfile.TemporaryDirectory() as folder:  # OpenCASCADE's writer takes a path
+        path = Path(folder) / "model.step"
+        cad.export_step(node, str(path))
+        return path.read_bytes()
+
+
 def export_steps(
     project: Project,
     names: Iterable[str] | None = None,
@@ -72,8 +83,6 @@ def export_steps(
 ) -> list[Path]:
     """Export parts and assemblies of the project as STEP (default: its assemblies and the parts it
     makes); returns the paths."""
-    if cad.BACKEND != "occt":
-        raise RuntimeError("STEP export needs the OpenCASCADE backend: CADDER_BACKEND=occt, the default")
     project.check_design()
     parts, assemblies = project.parts(), project.assemblies()
     default = [*(n for n, p in parts.items() if p.kind.made), *(n for n in assemblies if n not in parts)]
@@ -88,9 +97,8 @@ def export_steps(
                 _write(project, part_node(parts[name], print_frame=print_frame), out_dir / f"{name}.step", log)
             )
         if name in assemblies:
-            target = f"{name}_assembly" if name in parts else name
             node = assembly_node(assemblies[name].model(), name)
-            written.append(_write(project, node, out_dir / f"{target}.step", log))
+            written.append(_write(project, node, out_dir / f"{assembly_stem(project, name)}.step", log))
     return written
 
 

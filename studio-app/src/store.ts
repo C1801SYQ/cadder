@@ -8,6 +8,7 @@ import { applyTheme, storedTheme, type Theme } from "./theme";
 import {
   api,
   ApiError,
+  fetchFile,
   type FemJobData,
   type FemState,
   type NodeData,
@@ -53,6 +54,9 @@ export class Store extends EventTarget {
   parts = new Map<string, PartInfo>();
   error: string | null = null;
   loading = false;
+  /** The files being made and fetched (their URLs), and why the last one failed. */
+  downloading = new Set<string>();
+  downloadError: string | null = null;
   sourcesChanged = false;
   reloading = false; // a reload is running
   reloadFailed = false; // the last reload failed
@@ -110,6 +114,7 @@ export class Store extends EventTarget {
     if (this.view.type === "assembly") this.writeHash(this.view, this.values, path);
     else {
       this.selection = path;
+      this.downloadError = null;
       this.changed();
     }
   }
@@ -227,6 +232,27 @@ export class Store extends EventTarget {
       if (this.plates?.query === key) this.plates = { query: key, data: null, error: String((error as Error).message ?? error) };
     }
     this.changed();
+  }
+
+  /** Fetch a file and have the browser save it. Fetched, not linked: making it can take a while and fail. */
+  async download(url: string): Promise<void> {
+    if (this.downloading.has(url)) return;
+    this.downloading.add(url);
+    this.downloadError = null;
+    this.changed();
+    try {
+      const { name, blob } = await fetchFile(url);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // the browser may still be reading it
+    } catch (error) {
+      this.downloadError = `The download failed:\n${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      this.downloading.delete(url);
+      this.changed();
+    }
   }
 
   async partInfo(id: string): Promise<PartInfo> {
@@ -392,6 +418,7 @@ export class Store extends EventTarget {
     this.values = values;
     this.selection = rest.join("/");
     this.highlight = new Set();
+    this.downloadError = null;
     if (!sameView) this.scene = null;
     this.changed();
     if (!sameView || !sameValues) await this.loadScene();

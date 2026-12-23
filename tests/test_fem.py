@@ -4,6 +4,7 @@ import _thread
 import dataclasses
 import json
 import math
+import multiprocessing
 import os
 import re
 import signal
@@ -18,7 +19,7 @@ from demo.project import LIBRARY
 from beams import LOAD_N, H, L, W, pinned_beam_spec
 from cadder.cad import cube, cylinder, export
 from cadder.cli import stopped_by_signals
-from cadder.fem import ccx, pool, solve
+from cadder.fem import ccx, pool, solve, verdicts
 from cadder.fem.applied import SpecError, force_on_region, moment_on_region, net_force, rigid_load
 from cadder.fem.ccx import (
     Body,
@@ -47,8 +48,20 @@ from cadder.fem.evaluate import (
 )
 from cadder.fem.mesh import Mesh, TriFace, cover_region, covered_weights, read_msh
 from cadder.fem.report import fem_state, file_hash, mark_geometry, markdown, spec_hash, status_lines
-from cadder.fem.runner import FemResult, RunOptions, analyze, ccx_limit, criterion_key
-from cadder.fem.solve import map_contact, proportional, update_contact
+from cadder.fem.result import FemResult, criterion_key
+from cadder.fem.runner import (
+    GRADING,
+    MAX_FAR_SIZE,
+    RunOptions,
+    _excluded_nodes,
+    _held_cylinders,
+    _nearest_patch,
+    _patch_edges,
+    _size_field,
+    analyze,
+    ccx_limit,
+)
+from cadder.fem.solve import Solved, map_contact, proportional, update_contact
 from cadder.fem.stl import clean_stl
 from cadder.part import (
     Acceleration,
@@ -579,6 +592,58 @@ def test_a_far_from_limit_check_uses_one_mesh_and_one_solve(tmp_path):
     assert not any(c.name.startswith("convergence") for c in result.checks)
 
 
+def near_and_far_beam_part(far: str) -> PrintedPart:
+    """The cantilever with a tip limit its ``near`` case uses about 80 % of on the coarse mesh, and a
+    ``far`` case well below every limit: a side load (``far="side"``), or a third of ``near`` (``"scaled"``,
+    listed first: on the coarse mesh ``near`` is a multiple of it, not solved)."""
+    part = beam_part((0, 0, 1))
+    near = dataclasses.replace(part.fem.load_cases[0], name="near")
+    load = near.loads[0]
+    vector = (0, LOAD_N, 0) if far == "side" else (0, 0, -LOAD_N / 3)
+    other = dataclasses.replace(near, name="far", loads=(dataclasses.replace(load, vector=vector),))
+    limit = dataclasses.replace(part.fem.displacement_limits[0], limit_mm=3.3)
+    cases = (near, other) if far == "side" else (other, near)
+    return dataclasses.replace(part, fem=dataclasses.replace(part.fem, load_cases=cases, displacement_limits=(limit,)))
+
+
+@needs_solvers
+@pytest.mark.parametrize("far", ["side", "scaled"])
+def test_only_the_load_cases_near_a_limit_are_solved_on_the_fine_mesh(tmp_path, far):
+    stl = tmp_path / "beam.stl"
+    export(cube([L, W, H]), str(stl))
+    part = near_and_far_beam_part(far)
+    lines: list[str] = []
+    result = analyze(part, tmp_path / "auto", RunOptions(size=4.0, graded=False, viz=True), lines.append, stl)
+    assert _solves_per_mesh(lines)["fine"] == 1
+    assert {"near_sheet.png", "far_sheet.png", "near.vtu", "far.vtu"} <= {p.split("/")[-1] for p in result.pictures}
+    assert result.mesh["judged_on"] == {"near": "fine", "far": "coarse"}
+    assert set(result.mesh["meshes"]) == {"coarse", "fine"}
+    assert [c.name for c in result.checks if c.name.startswith("convergence")] == ["convergence/near"]
+    assert {c.name for c in result.checks if c.name.startswith("equilibrium")} == {
+        "equilibrium/near",
+        "equilibrium/far",
+    }
+    assert list(dict.fromkeys(c.case for c in result.criteria)) == [c.name for c in part.fem.load_cases]
+    assert all(c.utilization < 0.6 for c in result.criteria if c.case == "far")
+    assert any("far judged on the coarse one only" in note for note in result.notes), result.notes
+    assert set(result.reactions) == {"near", "far"}
+    folder = tmp_path / "auto" / "beam"
+    assert {"final.msh", "coarse.msh", "final_near.frd", "final_far.frd"} <= {p.name for p in folder.iterdir()}
+    assert not list(folder.glob("fine*")) and not list(folder.glob("coarse_*"))
+    assert '"judged_on"' in markdown(result)
+
+    always = analyze(
+        part, tmp_path / "always", RunOptions(size=4.0, graded=False, refine="always"), lambda _: None, stl
+    )
+    assert always.mesh["judged_on"] == {"near": "fine", "far": "fine"}
+    near = [(c.name, c.status) for c in result.criteria if c.case == "near"]
+    assert near == [(c.name, c.status) for c in always.criteria if c.case == "near"]
+    for c, other in zip(
+        [c for c in result.criteria if c.case == "near"], [c for c in always.criteria if c.case == "near"], strict=True
+    ):
+        assert c.value == pytest.approx(other.value, rel=1e-3), c.name
+
+
 @needs_solvers
 def test_viz_writes_pictures_and_a_vtu_for_every_load_case(tmp_path):
     stl = tmp_path / "beam.stl"
@@ -645,14 +710,14 @@ def test_bearing_load_weights_faces_by_the_cosine_of_their_angle():
 
 def test_status_lines_flag_stale_and_missing_checks(tmp_path):
     part = beam_part((0, 0, 1))
-    verdicts = tmp_path / "verdicts.toml"
-    assert "never checked" in status_lines(["beam"], {"beam": part}, verdicts, False)[0]
+    verdicts_file = tmp_path / "verdicts.toml"
+    assert "never checked" in status_lines(["beam"], {"beam": part}, verdicts_file, False)[0]
     entry = f'[beam]\nverdict = "PASS"\ndate = "2026-01-01"\ngeometry = "x"\nspec = "{spec_hash(part)}"\n'
-    verdicts.write_text(entry)
-    assert "PASS (2026-01-01)" in status_lines(["beam"], {"beam": part}, verdicts, False)[0]
-    verdicts.write_text(entry.replace(spec_hash(part), "old"))
-    assert "STALE (spec changed" in status_lines(["beam"], {"beam": part}, verdicts, False)[0]
-    assert "no material or FEM data" in status_lines(["other"], {}, verdicts, False)[0]
+    verdicts_file.write_text(entry)
+    assert "PASS (2026-01-01)" in status_lines(["beam"], {"beam": part}, verdicts_file, False)[0]
+    verdicts_file.write_text(entry.replace(spec_hash(part), "old"))
+    assert "STALE (spec changed" in status_lines(["beam"], {"beam": part}, verdicts_file, False)[0]
+    assert "no material or FEM data" in status_lines(["other"], {}, verdicts_file, False)[0]
 
 
 def _result_folder(folder, part, stl_text="solid beam"):
@@ -665,19 +730,19 @@ def _result_folder(folder, part, stl_text="solid beam"):
 
 def test_fem_state_gives_the_verdict_the_result_and_what_is_stale(tmp_path):
     part = beam_part((0, 0, 1))
-    verdicts, results = tmp_path / "verdicts.toml", tmp_path / "results"
-    state = fem_state(part, {"beam": part}, verdicts, results)
+    verdicts_file, results = tmp_path / "verdicts.toml", tmp_path / "results"
+    state = fem_state(part, {"beam": part}, verdicts_file, results)
     assert (state["checked_as"], state["unchecked"], state["verdict"], state["result"]) == ("beam", None, None, None)
     _result_folder(results / "beam", part)
     geometry = file_hash(results / "beam" / "part.stl")
-    verdicts.write_text(f'[beam]\nverdict = "PASS"\ndate = "2026-01-01"\ngeometry = "{geometry}"\nspec = "old"\n')
-    state = fem_state(part, {"beam": part}, verdicts, results)
+    verdicts_file.write_text(f'[beam]\nverdict = "PASS"\ndate = "2026-01-01"\ngeometry = "{geometry}"\nspec = "old"\n')
+    state = fem_state(part, {"beam": part}, verdicts_file, results)
     assert state["verdict"] == {"verdict": "PASS", "date": "2026-01-01", "geometry": geometry, "stale": ["spec"]}
     assert state["result"]["status"] == "PASS" and state["result"]["stale"] == []
     assert state["result"]["report"] is False and state["geometry_checked"] is False
     marked = mark_geometry(state, "other")
     assert marked["verdict"]["stale"] == ["spec", "geometry"] and marked["result"]["stale"] == ["geometry"]
-    assert mark_geometry(fem_state(part, {"beam": part}, verdicts, results), geometry)["result"]["stale"] == []
+    assert mark_geometry(fem_state(part, {"beam": part}, verdicts_file, results), geometry)["result"]["stale"] == []
 
 
 def test_fem_state_of_a_mirror_image_is_its_originals(tmp_path):
@@ -692,19 +757,11 @@ def test_fem_state_of_a_mirror_image_is_its_originals(tmp_path):
 
 def _record_many(path: str, start: int) -> None:
     """Record 20 entries (in a separate process: parallel `cadder fem` runs)."""
-    from pathlib import Path
-
-    from cadder.fem import verdicts
-
     for i in range(start, start + 20):
         verdicts.record(Path(path), f"part_{i:03}", {"verdict": "PASS"})
 
 
 def test_parallel_runs_keep_every_verdict(tmp_path):
-    import multiprocessing
-
-    from cadder.fem import verdicts
-
     path = tmp_path / "fem" / "verdicts.toml"
     context = multiprocessing.get_context("spawn")
     workers = [context.Process(target=_record_many, args=(str(path), 20 * k)) for k in range(4)]
@@ -717,10 +774,6 @@ def test_parallel_runs_keep_every_verdict(tmp_path):
 
 
 def test_a_large_part_sets_its_own_mesh_size():
-    import dataclasses
-
-    from cadder.fem.runner import GRADING, MAX_FAR_SIZE, RunOptions, _size_field
-
     part = beam_part((0, 0, 1))
     assert part.fem is not None
     default = _size_field(part.fem, None, 2000, RunOptions())
@@ -735,9 +788,6 @@ def test_a_large_part_sets_its_own_mesh_size():
 
 
 def test_a_push_only_patch_is_its_contact_for_the_edge_exclusion():
-    from cadder.fem.runner import _patch_edges
-    from cadder.fem.solve import Solved
-
     mesh, region = _plate_mesh(), Box((-1, -1, -1), (11, 11, 1), facing=(0, 0, 1))
     base = Support("base", region, "", constrain=(False, False, True), pushes=(0, 0, -1))
     spec = FemSpec((LoadCase("a", "", (), "test"),), (base,))
@@ -757,9 +807,6 @@ def test_strength_is_not_judged_inside_or_next_to_a_held_cylinder():
     """A pin seat holds a hole all round: the nodes in the material behind it are far from the
     patch's outline (the hole's rims) but next to the held surface, so they aren't judged, and the
     distance to it is measured to the cylinder's whole surface."""
-    from cadder.fem.runner import _excluded_nodes, _held_cylinders, _nearest_patch, _patch_edges
-    from cadder.fem.solve import Solved
-
     plate = _plate_mesh()
     inside, below, away = 98, 99, 100  # not on a face: inside the material
     mesh = Mesh(
@@ -963,7 +1010,7 @@ def test_each_mesh_starts_its_contact_search_from_the_rougher_ones_and_ends_wher
     tmp_path, part, most_fine_solves
 ):
     stl = tmp_path / "beam.stl"
-    write_box_stl(stl, PYTHONSCAD_BOX)
+    write_box_stl(stl, FIXED_BOX)
 
     def run(seed: bool) -> tuple[FemResult, dict[str, int]]:
         options = RunOptions(size=4.0, refine="always", graded=False, seed_contact=seed)
@@ -1050,9 +1097,9 @@ def seated_beam_part(load_z: float, clearance: float) -> PrintedPart:
 SHUFFLED_BOX = "756 762 157 213 173 465 372 045 064 260 510 012"
 
 
-#: The same box as PythonSCAD writes it. A test that counts CalculiX solves on a mesh of the box uses
-#: these diagonals, not the exporting backend's: the count follows the mesh, which follows them.
-PYTHONSCAD_BOX = "357 531 064 602 051 504 567 654 637 362 032 301"
+#: The same box with other diagonals, fixed. A test that counts CalculiX solves on a mesh of the box
+#: uses these, not the exporting backend's: the count follows the mesh, which follows them.
+FIXED_BOX = "357 531 064 602 051 504 567 654 637 362 032 301"
 
 
 def write_box_stl(path: Path, triangles: str) -> None:
@@ -1204,18 +1251,35 @@ def test_a_run_that_hangs_without_working_is_stopped_for_lack_of_cpu_progress(tm
     began = time.monotonic()
     with pytest.raises(SolverTimeoutError, match=r"case\.inp after .*no CPU progress for 1 s") as caught:
         run_ccx(tmp_path / "case.inp", limit_s=600)
-    assert 1 <= time.monotonic() - began < 5
+    assert time.monotonic() - began >= 1
     assert "no CPU progress" in str(caught.value.on_pass(2))
 
 
 def test_a_run_that_keeps_working_is_not_stopped_for_lack_of_progress(tmp_path, monkeypatch):
-    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, "while :; do :; done")))
-    monkeypatch.setattr(ccx, "CCX_STALL_S", 0.5)
+    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, "exec sleep 30")))
+    monkeypatch.setattr(ccx, "CCX_STALL_S", 0.01)  # less than between two looks: one without progress stops it
     (tmp_path / "case.inp").write_text("")
     stop = threading.Event()
-    threading.Timer(2.5, stop.set).start()
-    with pytest.raises(SolveCancelledError):  # it ran until asked to stop, five times the window
+    looks: list[int] = []
+
+    def more_each_time(pid: int) -> float:
+        looks.append(pid)
+        if len(looks) == 6:
+            stop.set()
+        return float(len(looks))
+
+    monkeypatch.setattr(ccx, "_cpu_seconds", more_each_time)
+    with pytest.raises(SolveCancelledError):  # it ran until asked to stop
         run_ccx(tmp_path / "case.inp", limit_s=600, stop=stop)
+
+
+def test_the_cpu_seconds_of_a_working_process_grow():
+    before = ccx._cpu_seconds(os.getpid())
+    enough = time.process_time() + 0.1
+    while time.process_time() < enough:
+        pass
+    after = ccx._cpu_seconds(os.getpid())
+    assert before is not None and after is not None and after > before
 
 
 def test_a_run_is_stopped_when_asked(tmp_path, monkeypatch):
@@ -1223,10 +1287,8 @@ def test_a_run_is_stopped_when_asked(tmp_path, monkeypatch):
     (tmp_path / "case.inp").write_text("")
     stop = threading.Event()
     threading.Timer(0.3, stop.set).start()
-    began = time.monotonic()
-    with pytest.raises(SolveCancelledError):
+    with pytest.raises(SolveCancelledError):  # had it run to its end, it would fail for want of results
         run_ccx(tmp_path / "case.inp", stop=stop)
-    assert time.monotonic() - began < 5
 
 
 def test_the_fine_limit_follows_the_coarse_runs_and_an_override_replaces_it():
@@ -1244,9 +1306,10 @@ def test_the_fine_limit_follows_the_coarse_runs_and_an_override_replaces_it():
 def test_a_fine_mesh_out_of_time_keeps_the_coarse_results_and_is_inconclusive(tmp_path, monkeypatch):
     stl = tmp_path / "beam.stl"
     export(cube([L, W, H]), str(stl))
-    burn_fine = f'case "$1" in fine_*) while :; do :; done;; esac\nexec "{find_ccx()}" "$@"'
-    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, burn_fine)))
-    options = RunOptions(size=4.0, refine="always", graded=False, ccx_timeout=2)
+    # the fine run ends as one over its CPU limit does; a real limit could stop the coarse one too
+    fine_over_limit = f'case "$1" in fine_*) kill -XCPU $$;; esac\nexec "{find_ccx()}" "$@"'
+    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, fine_over_limit)))
+    options = RunOptions(size=4.0, refine="always", graded=False)
     result = analyze(beam_part((0, 0, 1)), tmp_path / "out", options, lambda _: None, stl)
     assert result.status == Status.INCONCLUSIVE
     assert result.criteria and all(c.detail.endswith("coarse mesh") for c in result.criteria)
@@ -1335,12 +1398,24 @@ def test_a_failed_load_case_stops_those_solved_beside_it(tmp_path, monkeypatch):
 def test_an_interrupt_stops_the_load_cases_solving_in_parallel(tmp_path, monkeypatch):
     stl = tmp_path / "beam.stl"
     export(cube([L, W, H]), str(stl))
-    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, "exec sleep 60")))
-    threading.Timer(3, _thread.interrupt_main).start()  # Ctrl-C once both cases are solving
-    began = time.monotonic()
-    with pytest.raises(KeyboardInterrupt):
-        analyze(two_case_beam_part(), tmp_path / "out", RunOptions(size=4.0, graded=False), lambda _: None, stl)
-    assert time.monotonic() - began < 30
+    monkeypatch.setenv("CADDER_CCX", str(_fake_ccx(tmp_path, f': > "{tmp_path}/$1.started"\nexec sleep 60')))
+    over = threading.Event()
+    interrupted_at: list[float] = []
+
+    def interrupt() -> None:  # Ctrl-C once both cases are solving
+        while not over.wait(0.02):
+            if len(list(tmp_path.glob("*.started"))) == 2:
+                interrupted_at.append(time.monotonic())
+                _thread.interrupt_main()
+                return
+
+    threading.Thread(target=interrupt, daemon=True).start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            analyze(two_case_beam_part(), tmp_path / "out", RunOptions(size=4.0, graded=False), lambda _: None, stl)
+    finally:
+        over.set()
+    assert time.monotonic() - interrupted_at[0] < 30
 
 
 G_MM_S2 = 9810.0

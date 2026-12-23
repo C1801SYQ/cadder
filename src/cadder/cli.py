@@ -1,3 +1,6 @@
+# Each command imports what it runs: `cadder --help` and the light commands start without
+# OpenCASCADE, and the ones of an extra that is not installed fail alone.
+# ruff: noqa: PLC0415
 """The ``cadder`` command line: checks, exports, reports, FEM and the design diff of a project.
 
 Usage (from the project's repository; the project is ``[tool.cadder] project`` in the nearest
@@ -5,10 +8,9 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
 
     cadder check                 # design checks + key numbers
     cadder stl [NAMES]           # parts → stl/
-    cadder step [NAMES]          # parts and assemblies → step/*.step (CADDER_BACKEND=occt)
-    cadder render [NAMES]        # parts + assemblies → renders/*.png (the PythonSCAD app; VTK on occt)
+    cadder step [NAMES]          # parts and assemblies → step/*.step
+    cadder render [NAMES]        # parts + assemblies → renders/*.png
     cadder render --inspect      # all views → renders/inspect/<name>_<view>.png
-    cadder csg NAME              # a part or assembly as OpenSCAD CSG (the PythonSCAD preview; not on occt)
     cadder part --list           # parts with profile, material and FEM state
     cadder part NAME [--json]    # a part's print/FEM properties (--json: for an FEM reviewer)
     cadder fem-status            # FEM state of every part, stale verdicts flagged
@@ -21,8 +23,9 @@ Usage (from the project's repository; the project is ``[tool.cadder] project`` i
     cadder cutlist ASSEMBLY      # an assembly's cut stock and sheet parts → cutlist/
     cadder bom [ASSEMBLY]        # bill of materials of the root assembly, sub-assemblies included
     cadder drilling [NAMES]      # drilling templates of the project's boards → drawings/
+    cadder docs [SOURCE]         # the booklet (Markdown in booklet/) as HTML and PDF → build/docs/
     cadder all                   # check, stl, drilling, the project's extra outputs, render
-    cadder photo COMMAND         # measure parts from photos (docs/photo.md; the photo extra)
+    cadder photo COMMAND         # measure parts from photos (docs/guide/photo.md; the photo extra)
     cadder init PATH             # start a new project (needs no project)
 
 A project adds its own commands (``Project.commands``). The CLI is a Typer app.
@@ -30,12 +33,15 @@ A project adds its own commands (``Project.commands``). The CLI is a Typer app.
 
 import contextlib
 import functools
+import http.server
 import json
 import signal
 import sys
 import tempfile
 import threading
+import webbrowser
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -43,8 +49,13 @@ from typing import Annotated
 import typer
 
 from cadder.checks import DesignError
+from cadder.docs.build import FORMATS, build_docs
+from cadder.fem.install import install_calculix
+from cadder.photo.cli import app as photo_app
 from cadder.project import Project, find_spec, load_project
-from cadder.render import export_stls, render_pngs, select, shown, target_csg
+from cadder.render import export_stls, render_pngs, select, shown
+from cadder.scaffold import run_init
+from cadder.tools import fem_tool_lines
 
 
 def reports_errors[**P](command: Callable[P, None]) -> Callable[P, None]:
@@ -70,6 +81,13 @@ class BomFormat(StrEnum):
     TXT = "txt"
 
 
+class DocsFormat(StrEnum):
+    """What ``docs`` can build."""
+
+    HTML = "html"
+    PDF = "pdf"
+
+
 class Refine(StrEnum):
     """When ``fem`` solves a finer second mesh."""
 
@@ -79,7 +97,6 @@ class Refine(StrEnum):
 
 
 OutDir = Annotated[Path | None, typer.Option(help="Output folder.")]
-PythonscadBinary = Annotated[str | None, typer.Option("--pythonscad", help="Path to the PythonSCAD binary.")]
 
 
 def check(project: Project) -> None:
@@ -202,9 +219,6 @@ def fem_status(project: Project, check_geometry: bool) -> list[str]:
 
 def serve(folder: Path, port: int) -> None:
     """Serve a report folder on localhost until interrupted, and open it in the browser."""
-    import http.server
-    import webbrowser
-
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
     with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
@@ -265,13 +279,11 @@ def diff(
         if serve_port is not None:
             serve(report.parent, serve_port)
         elif open_report:
-            import webbrowser
-
             webbrowser.open(report.as_uri())
 
 
 def _check_command(ctx: typer.Context) -> None:
-    """Run the design checks and print the key numbers."""
+    """Run the design checks and print the project's key numbers."""
     project: Project = ctx.obj
     check(project)
 
@@ -281,7 +293,7 @@ def _stl_command(
     names: Annotated[list[str] | None, typer.Argument(help="Part names (default: all).")] = None,
     out: OutDir = None,
 ) -> None:
-    """Export parts to STL."""
+    """Export the printed parts to STL, into stl/."""
     project: Project = ctx.obj
     export_stls(project, names, out, log=typer.echo)
 
@@ -296,7 +308,11 @@ def _step_command(
         bool, typer.Option(help="Export parts as they are printed (default: their model frame).")
     ] = False,
 ) -> None:
-    """Export parts and assemblies to STEP (needs CADDER_BACKEND=occt)."""
+    """Export parts and assemblies to STEP, into step/.
+
+    The files have exact surfaces, names, face colors and placements, and one shape per distinct part. A name
+    that is both a part and an assembly gives NAME.step and NAME_assembly.step.
+    """
     from cadder.step import export_steps
 
     project: Project = ctx.obj
@@ -311,28 +327,10 @@ def _render_command(
         bool,
         typer.Option(help="Render all views (iso, rear iso, front, rear, left, right, top) to renders/inspect/."),
     ] = False,
-    pythonscad: PythonscadBinary = None,
 ) -> None:
-    """Render parts and assemblies to PNG (the PythonSCAD app, or VTK with CADDER_BACKEND=occt)."""
+    """Render parts and assemblies to PNG, into renders/."""
     project: Project = ctx.obj
-    render_pngs(project, names, out, pythonscad, inspect, log=typer.echo)
-
-
-def _csg_command(
-    ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="Part or assembly name.")],
-    out: Annotated[Path | None, typer.Option(help="Write to this file (default: standard output).")] = None,
-) -> None:
-    """Print a part or assembly as OpenSCAD CSG, for the PythonSCAD app (PythonSCAD backend only, deprecated).
-
-    ``import()`` paths are relative to the output file's folder, or to the current folder.
-    """
-    project: Project = ctx.obj
-    select([name], [*project.parts(), *project.assemblies()])
-    if out is None:
-        typer.echo(target_csg(project, name, Path.cwd()))
-    else:
-        out.write_text(target_csg(project, name, out.resolve().parent))
+    render_pngs(project, names, out, inspect, log=typer.echo)
 
 
 def _part_command(
@@ -429,8 +427,11 @@ def _fem_command(
     ] = False,
     out: OutDir = None,
 ) -> None:
-    """FEM check of parts (needs the fem extra and `fem-setup`); exit code 1 unless all pass.
-    Ends each part with its summary; the solver log goes to run.log in its results folder."""
+    """FEM check of parts, bonded checks and assembly checks (needs the fem extra and `fem-setup`).
+
+    Exits with 1 unless all pass or are marginal. Ends each part with its summary. The results are in
+    fem/results/, with the solver log in run.log of each check's folder; the verdicts are in fem/verdicts.toml.
+    """
     project: Project = ctx.obj
     from cadder.fem.quick import QUICK_DIR
     from cadder.fem.runner import RunOptions
@@ -486,27 +487,9 @@ def _fem_status_command(
         bool, typer.Option("--no-geometry", help="Skip the geometry hash (spec changes only).")
     ] = False,
 ) -> None:
-    """Show the FEM state of every part; stale verdicts are flagged."""
+    """Show the FEM state of every part and bonded check; stale verdicts are flagged."""
     project: Project = ctx.obj
     typer.echo("\n".join(fem_status(project, not no_geometry)))
-
-
-def fem_summaries(
-    project: Project, names: list[str], stale: bool, folder: Path, check_geometry: bool
-) -> list[dict[str, object]]:
-    """The summaries of the named checks (all the checkable parts and bonded checks if none is
-    named); with ``stale``, only those with no result or one that is out of date."""
-    from cadder.fem.report import summaries
-
-    parts = project.material_parts()
-    bonded = project.bonded_checks()
-    known = {*parts, *bonded}
-    unknown = [n for n in names if n not in known]
-    if unknown:
-        raise typer.BadParameter(f"No material or FEM data: {', '.join(unknown)}. Defined: {', '.join(sorted(known))}")
-    wanted = names or [n for n, p in parts.items() if p.unchecked_state() is None] + list(bonded)
-    official = folder.resolve() == project.path("fem").resolve()
-    return summaries(wanted, parts, bonded, folder, project.spec, check_geometry, official, stale)
 
 
 def _fem_summary_command(
@@ -520,24 +503,28 @@ def _fem_summary_command(
     ] = False,
     out: OutDir = None,
 ) -> None:
-    """One line per check from its recorded result: verdict, fresh or stale, governing criterion,
-    what changed since the previous run, what to doubt. Runs nothing."""
+    """Show one line per check from its recorded result. Runs nothing.
+
+    The line has the verdict, whether it is fresh or stale, the governing criterion, what changed since the
+    previous run and what to doubt.
+    """
+    from cadder.fem.report import UnknownCheckError, project_summaries
     from cadder.fem.summary import line
 
     project: Project = ctx.obj
     if names and (stale or all_):
         raise typer.BadParameter("name the checks, or use --stale or --all, not both")
-    rows = fem_summaries(project, names or [], stale, out or project.path("fem"), not no_geometry)
+    try:
+        rows = project_summaries(project, names or [], stale, out or project.path("fem"), not no_geometry)
+    except UnknownCheckError as error:
+        raise typer.BadParameter(str(error)) from None
     typer.echo(json.dumps(rows, indent=2) if as_json else "\n".join(line(r) for r in rows))
 
 
 def _fem_setup_command(
     force: Annotated[bool, typer.Option(help="Reinstall CalculiX even if it is installed.")] = False,
 ) -> None:
-    """Install CalculiX (conda-forge's build) for the FEM checks and show the tools they use."""
-    from cadder.fem.install import install_calculix
-    from cadder.tools import fem_tool_lines
-
+    """Install CalculiX (conda-forge's build) for the FEM checks and show the tools they use (needs no project)."""
     install_calculix(force, log=typer.echo)
     typer.echo("\n".join(fem_tool_lines()))
 
@@ -579,7 +566,11 @@ def _plates_command(
     gap: Annotated[float, typer.Option(help="Space between parts (mm).")] = 5,
     out: OutDir = None,
 ) -> None:
-    """Lay out an assembly's printed parts on print beds: one STL per plate and parts.txt."""
+    """Lay out an assembly's printed parts on print beds: one STL per plate and parts.txt.
+
+    Each material and print profile gets plates of its own. The files go into plates/<assembly>/. Exits with 1
+    if a part doesn't fit the printer.
+    """
     from cadder.layout import pack, parse_bed, printed_parts, write_plates
 
     project: Project = ctx.obj
@@ -603,7 +594,10 @@ def _cutlist_command(
     assembly: Annotated[str, typer.Argument(help="The assembly whose cut parts to list.")],
     out: OutDir = None,
 ) -> None:
-    """List an assembly's parts cut from stock and sheet: <assembly>.csv and .txt."""
+    """List an assembly's parts cut from stock and sheet, grouped by stock with each one's total.
+
+    Printed, and written to cutlist/<assembly>.csv and .txt.
+    """
     from cadder.cutlist import cut_list, cut_list_text, write_cut_list
 
     project: Project = ctx.obj
@@ -616,6 +610,124 @@ def _cutlist_command(
     typer.echo(cut_list_text(rows), nl=False)
 
 
+def _docs_command(
+    ctx: typer.Context,
+    source: Annotated[
+        Path | None,
+        typer.Argument(help="The booklet's Markdown folder (default: [tool.cadder.docs] source, booklet/)."),
+    ] = None,
+    formats: Annotated[
+        list[DocsFormat] | None, typer.Option("--format", help="What to build (default: both).")
+    ] = None,
+    out: OutDir = None,
+    strict: Annotated[bool, typer.Option(help="Fail on a warning.")] = False,
+) -> None:
+    """Build the project's booklet from Markdown: HTML and PDF (needs the docs extra).
+
+    Writes index.html and <project>.pdf into build/docs/.
+    """
+    project: Project = ctx.obj
+    project.check_design()
+    wanted = [chosen.value for chosen in formats] if formats else FORMATS
+    source = source.resolve() if source else None
+    for path in build_docs(project, source, out.resolve() if out else None, wanted, strict):
+        typer.echo(f"wrote {shown(project, path)}")
+
+
+def _cutplan_command(
+    ctx: typer.Context,
+    assembly: Annotated[str, typer.Argument(help="The assembly whose cut parts to plan.")],
+    out: OutDir = None,
+    paper: Annotated[str, typer.Option(help="Paper of the PDF: a4, a3 or letter (landscape).")] = "a4",
+    kerf: Annotated[
+        float | None, typer.Option(help="The saw's kerf in mm, for all stock (default: each stock's).")
+    ] = None,
+    seed: Annotated[int, typer.Option(help="Seed of the search: the same seed gives the same plan.")] = 0,
+    effort: Annotated[int, typer.Option(help="Restarts of the search (more: slower, maybe fewer bars).")] = 100,
+    default_bar: Annotated[
+        float | None, typer.Option(help="Length (mm) of bars for stock that Project.stock does not list.")
+    ] = None,
+    default_sheet: Annotated[
+        str | None, typer.Option(help="Size (LENGTHxWIDTH, mm) of sheets for stock that Project.stock does not list.")
+    ] = None,
+    strips: Annotated[
+        bool, typer.Option(help="Cut sheets in strips: rip across the sheet, crosscut each strip, trim to width.")
+    ] = False,
+    inventory_file: Annotated[
+        Path | None, typer.Option("--inventory", help="Leftover stock to cut first (default: Project.inventory).")
+    ] = None,
+    update_inventory: Annotated[
+        bool,
+        typer.Option(
+            help="Write the inventory as it is after this plan (less what it uses, plus the offcuts it keeps)."
+        ),
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the plan as JSON and write nothing.")] = False,
+) -> None:
+    """Plan how to cut an assembly's parts from stock: what to buy and how to cut it.
+
+    Bars cut to length and rectangles cut from sheet (by cuts through the whole sheet, in an order
+    the plan gives). Writes <assembly>.pdf (drawings to print), .txt, .csv (what to buy) and .json into cutplan/.
+    The stock a project buys is in Project.stock; leftovers from earlier jobs are in its inventory file,
+    which the plan cuts first. With an inventory, <assembly>.inventory.toml is the inventory after the
+    plan (--update-inventory writes it over the inventory file). Exits with 1 if some part could not be planned.
+    """
+    from cadder.cutlist import cut_list
+    from cadder.cutplan import (
+        PAPERS,
+        PlanOptions,
+        parse_sheet_size,
+        plan,
+        plan_dict,
+        plan_pdf,
+        plan_text,
+        write_cut_plan,
+    )
+    from cadder.cutplan.inventory import inventory_toml, load_inventory
+
+    project: Project = ctx.obj
+    assemblies = project.assemblies()
+    if assembly not in assemblies:
+        raise typer.BadParameter(f"no assembly {assembly!r}; there are: {', '.join(sorted(assemblies))}")
+    if paper not in PAPERS:
+        raise typer.BadParameter(f"paper {paper!r}: one of {', '.join(PAPERS)}")
+    try:
+        sheet_size = None if default_sheet is None else parse_sheet_size(default_sheet)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from None
+    options = PlanOptions(
+        kerf_mm=kerf, seed=seed, effort=effort, default_bar_mm=default_bar, default_sheet_mm=sheet_size, strips=strips
+    )
+    inventory_path = inventory_file or project.inventory_path()
+    if update_inventory and (as_json or inventory_path is None):
+        raise typer.BadParameter(
+            "--update-inventory needs an inventory file (--inventory, or Project.inventory), not --json"
+        )
+    try:
+        leftovers = () if inventory_path is None else load_inventory(inventory_path)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from None
+    found = plan(cut_list(assemblies[assembly].model()), project.stock(), options, assembly, leftovers)
+    keeps_inventory = inventory_path is not None
+    if as_json:
+        typer.echo(json.dumps(plan_dict(found), indent=2, ensure_ascii=False))
+    else:
+        pdf = plan_pdf(found, paper)
+        for path in write_cut_plan(
+            found, out or project.path("cutplan"), assembly, pdf, leftovers if keeps_inventory else None
+        ):
+            typer.echo(f"wrote {shown(project, path)}")
+        typer.echo(plan_text(found), nl=False)
+    if found.problems:
+        if update_inventory:
+            typer.echo("inventory not updated: the plan is incomplete")
+        raise typer.Exit(1)
+    if update_inventory and inventory_path is not None:
+        inventory_path.parent.mkdir(parents=True, exist_ok=True)
+        inventory_path.write_text(inventory_toml(found.inventory_after(leftovers)))
+        typer.echo(f"updated {shown(project, inventory_path)}")
+
+
 def _bom_command(
     ctx: typer.Context,
     assembly: Annotated[str | None, typer.Argument(help="The assembly to list; none: the project's root.")] = None,
@@ -626,7 +738,7 @@ def _bom_command(
 ) -> None:
     """List an assembly's parts and how many of each (bill of materials), sub-assemblies included.
 
-    Printed; with --format written to <assembly>.csv or .txt instead.
+    Printed; with --format written to bom/<assembly>.csv or .txt instead.
     """
     from cadder.bom import bom, bom_text, write_bom
 
@@ -701,7 +813,7 @@ def _freecad_command(
     export_only: Annotated[bool, typer.Option("--export-only", help="Write STLs and manifest, skip FreeCAD.")] = False,
     out: OutDir = None,
 ) -> None:
-    """Build the project's FreeCAD assemblies (needs FreeCAD 1.x for the build step)."""
+    """Build the project's FreeCAD assemblies into freecad/<name>.FCStd (needs FreeCAD 1.x for the build step)."""
     project: Project = ctx.obj
     from cadder.freecad.export import build_assembly, export_assembly
 
@@ -716,8 +828,6 @@ def _freecad_command(
 def write_drilling(project: Project, names: Iterable[str] | None = None, out: Path | None = None) -> list[Path]:
     """Write the drilling templates of the project's boards (default: all) into ``out`` (default:
     the project's ``drilling`` folder); returns the paths."""
-    from dataclasses import replace
-
     from cadder.drilling import DrillingSheets
 
     boards = project.drilled_boards()
@@ -738,13 +848,16 @@ def _drilling_command(
     names: Annotated[list[str] | None, typer.Argument(help="Board names (default: all).")] = None,
     out: OutDir = None,
 ) -> None:
-    """Write drilling templates of the project's boards (1:1 SVG and A0 PDF, A4 sheets, hole table)."""
+    """Write drilling templates of the project's boards (Project.drilled_boards), into drawings/.
+
+    A 1:1 template as SVG and as a PDF centered on A0, A4 dimension sheets and a hole table.
+    """
     project: Project = ctx.obj
     project.check_design()
     write_drilling(project, names, out)
 
 
-def _all_command(ctx: typer.Context, pythonscad: PythonscadBinary = None) -> None:
+def _all_command(ctx: typer.Context) -> None:
     """Run check, stl, drilling, the project's extra outputs and render."""
     project: Project = ctx.obj
     check(project)
@@ -752,7 +865,7 @@ def _all_command(ctx: typer.Context, pythonscad: PythonscadBinary = None) -> Non
     write_drilling(project)
     for step in project.all_steps:
         step()
-    render_pngs(project, binary=pythonscad, log=typer.echo)
+    render_pngs(project, log=typer.echo)
 
 
 #: The commands every project has, in the order the help lists them
@@ -761,7 +874,6 @@ _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("stl", _stl_command),
     ("step", _step_command),
     ("render", _render_command),
-    ("csg", _csg_command),
     ("part", _part_command),
     ("fem", _fem_command),
     ("fem-status", _fem_status_command),
@@ -770,7 +882,9 @@ _COMMANDS: tuple[tuple[str, Callable[..., None]], ...] = (
     ("diff", _diff_command),
     ("plates", _plates_command),
     ("cutlist", _cutlist_command),
+    ("cutplan", _cutplan_command),
     ("bom", _bom_command),
+    ("docs", _docs_command),
     ("ipn", _ipn_command),
     ("studio", _studio_command),
     ("freecad", _freecad_command),
@@ -792,8 +906,6 @@ def make_app(project: Project, prog_name: str = "cadder") -> typer.Typer:
     for name, command in _COMMANDS:
         app.command(name)(reports_errors(command))
 
-    from cadder.photo.cli import app as photo_app  # imports OpenCV only when a command runs
-
     app.add_typer(photo_app, name="photo")
 
     if project.commands is not None:
@@ -810,8 +922,6 @@ def main() -> None:
     """Entry point of ``cadder`` / ``python -m cadder``: ``[--project SPEC] COMMAND ...``."""
     args = sys.argv[1:]
     if args[:1] == ["init"]:
-        from cadder.scaffold import run_init
-
         run_init(args[1:])
         return
     spec = None

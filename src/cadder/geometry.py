@@ -18,11 +18,6 @@ from cadder.types import Axis, Vec3
 if TYPE_CHECKING:
     from cadder.cad import Solid
 
-#: **Deprecated:** facets of round features on the PythonSCAD backend (which now uses them for any
-#: round shape without ``fn``); the OCCT backend's circles are exact. Kept for projects that pass
-#: ``fn=FN_HOLE`` until they have migrated.
-FN = int(os.environ.get("CADDER_FN", "64"))
-FN_HOLE = FN
 #: Overlap used to keep boolean operations clean (no coplanar faces).
 EPS = 0.01
 
@@ -88,10 +83,7 @@ def _solve_cpsk(path: Path, params: Mapping[str, float | str], strict: bool) -> 
     The importer reads its file only when the geometry is evaluated, so the SVG must outlive
     this call: it is kept in the system temporary folder under a hash of its content.
     """
-    # Imported here, not at module level: the solver loads a native extension (planegcs) that
-    # the signed PythonSCAD app refuses to load, so importing it on every use of this module
-    # would break rendering of all parts, not only those built from a .cpsk sketch.
-    from cadder import cpsk
+    from cadder import cpsk  # noqa: PLC0415 - loads a native solver (planegcs) only .cpsk sketches need
 
     sketch = cpsk.load(path, params)
     solved = cpsk.solve(sketch, strict=strict)

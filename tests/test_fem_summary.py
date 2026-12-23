@@ -1,5 +1,6 @@
 """The short form of a FEM result: summary, ``cadder fem-summary``, and what ``cadder fem`` prints."""
 
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -12,8 +13,9 @@ from typer.testing import CliRunner
 from cadder.cli import make_app
 from cadder.fem import summary
 from cadder.fem.evaluate import Status
-from cadder.fem.report import spec_hash, summaries
-from cadder.fem.runner import Check, Criterion, FemResult, RunOptions, run_checks
+from cadder.fem.report import markdown, spec_hash, summaries
+from cadder.fem.result import Check, Criterion, FemResult
+from cadder.fem.runner import RunOptions, run_checks
 from cadder.testing.plugin import needs_solvers
 from test_fem import _result_folder, beam_part
 
@@ -75,8 +77,6 @@ def test_a_result_without_a_summary_gets_one_computed():
 
 
 def test_the_report_starts_with_the_summary():
-    from cadder.fem.report import markdown
-
     text = markdown(result())
     assert text.index("- governing: strength (tip), 42%") < text.index("| Criterion |")
 
@@ -111,8 +111,6 @@ def test_cli_prints_a_line_per_check_and_json(tmp_path):
 
 
 def test_the_default_log_flushes_each_line_so_a_redirected_run_shows_its_progress(monkeypatch):
-    import inspect
-
     class Out:
         def __init__(self) -> None:
             self.text, self.flushed = "", 0

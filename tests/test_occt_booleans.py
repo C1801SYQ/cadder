@@ -15,7 +15,8 @@ import pytest
 
 pytest.importorskip("build123d")
 
-from cadder.cad import BACKEND, BooleanError, _occt
+from cadder import cad
+from cadder.cad import BooleanError, _occt
 from cadder.fem.stl import read_triangles
 from cadder.geometry import teardrop_between
 from cadder.report import export_part_stl
@@ -91,7 +92,7 @@ def test_a_hull_keeps_its_flat_faces_in_place() -> None:
 def test_an_exported_stl_keeps_close_vertices_apart(tmp_path) -> None:
     boss, web = boss_and_hull()
     target = tmp_path / "web.stl"
-    _occt.export((boss | web).translate([0, 800, 0]), str(target))
+    cad.export((boss | web).translate([0, 800, 0]), str(target))
     _, faces = read_triangles(target)
     assert open_edges(faces) == 0
     assert all(len(set(map(int, face))) == 3 for face in faces)
@@ -153,7 +154,6 @@ def test_a_brep_that_every_attempt_gets_wrong_is_a_boolean_error(monkeypatch: py
         union.exact()
 
 
-@pytest.mark.skipif(BACKEND != "occt", reason="teardrop_between builds with the selected backend")
 def test_solids_that_only_touch_intersect_in_nothing() -> None:
     """A pin in a bore of its own diameter: their facets overlap slightly, the solids do not."""
     bore = teardrop_between(6, "z", -5, 5, (0, 0, 0), (1, 0, 0))
@@ -240,13 +240,12 @@ def test_a_hull_stays_true_at_the_fem_tessellation() -> None:
         "print(_occt.hull(ball, ball.translate([20, 0, 0])).exact().volume)\n"
         "print(math.pi * 25 * 20 + 4 / 3 * math.pi * 125)"
     )
-    env = {**os.environ, "CADDER_BACKEND": "occt", "CADDER_MESH_TOL": "0.1", "CADDER_MESH_ANGLE": "0.314"}
+    env = {**os.environ, "CADDER_MESH_TOL": "0.1", "CADDER_MESH_ANGLE": "0.314"}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
     volume, true = map(float, out.stdout.split())
     assert true < volume < true * 1.01
 
 
-@pytest.mark.skipif(BACKEND != "occt", reason="export_part_stl writes with the selected backend")
 def test_the_fem_stl_is_made_from_the_brep(tmp_path) -> None:
     """A mesh boolean of coarse facets leaves needles where curved surfaces coincide, which shift
     FEM results: the mesher gets the facets of the exact solid."""
@@ -254,8 +253,8 @@ def test_the_fem_stl_is_made_from_the_brep(tmp_path) -> None:
     solid = post | post.rotate([0, 0, 7]).translate([0, 0, 3])
     part = SimpleNamespace(analysis_geometry=lambda: solid)
     export_part_stl("post", tmp_path / "fem.stl", {"post": part})
-    _occt.export(solid.exact(), str(tmp_path / "exact.stl"))
-    _occt.export(solid, str(tmp_path / "facets.stl"))
+    cad.export(solid.exact(), str(tmp_path / "exact.stl"))
+    cad.export(solid, str(tmp_path / "facets.stl"))
     assert (tmp_path / "fem.stl").read_text() == (tmp_path / "exact.stl").read_text()
     assert (tmp_path / "fem.stl").read_text() != (tmp_path / "facets.stl").read_text()
 
@@ -273,7 +272,7 @@ def test_the_fem_stl_is_the_same_in_every_process(tmp_path) -> None:
     )
     written = []
     for seed in ("1", "2"):
-        env = {**os.environ, "CADDER_BACKEND": "occt", "CADDER_MESH_TOL": "0.1", "PYTHONHASHSEED": seed}
+        env = {**os.environ, "CADDER_MESH_TOL": "0.1", "PYTHONHASHSEED": seed}
         target = tmp_path / f"{seed}.stl"
         subprocess.run([sys.executable, "-c", code, str(target)], env=env, check=True)
         written.append(target.read_bytes())
@@ -284,7 +283,7 @@ def test_the_stl_of_a_moved_brep_is_opencascades_triangulation(tmp_path) -> None
     """Moving it must not send its triangles through manifold3d, which may split flat faces otherwise."""
     plate = _occt.linear_extrude(_occt.square([20, 10]) - _occt.circle(d=4).translate([5, 5]), height=2)
     moved = plate.rotate([0, 0, 90]).translate([3, 0, 0])
-    _occt.export(moved, str(tmp_path / "moved.stl"))
+    cad.export(moved, str(tmp_path / "moved.stl"))
     points, triangles, _ = _occt._closed_mesh(moved.shape)
     written = [line.split()[1:] for line in (tmp_path / "moved.stl").read_text().splitlines() if "vertex" in line]
     assert np.allclose(np.asarray(written, dtype=float), points[triangles].reshape(-1, 3))

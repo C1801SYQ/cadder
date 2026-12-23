@@ -1,4 +1,4 @@
-"""Measurements on PythonSCAD solids, for a project's tests.
+"""Measurements on solids (:class:`cadder.cad.Solid`), for a project's tests.
 
 Everything works on the solid's mesh, so no STL export is needed. A solid's mesh is extracted once
 and kept (solids are never modified in place), and solids are intersected as manifold3d meshes,
@@ -17,7 +17,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from cadder._manifold import from_mesh
-from cadder.cad._mesh import component_labels
+from cadder.cad._mesh import MESH_TOLERANCE, component_labels, without_skins
 
 if TYPE_CHECKING:
     from cadder.cad import Solid
@@ -116,7 +116,6 @@ def _shared(a: _Mesh, b: _Mesh) -> float:
     """The volume two solids share; solids whose boxes don't meet are not intersected."""
     if np.any(a.low >= b.high) or np.any(b.low >= a.high):
         return 0.0
-    from cadder.cad._mesh import MESH_TOLERANCE, without_skins  # (importing cadder.cad picks the backend)
 
     # without the slivers between the facets of surfaces that coincide, as `a & b` drops them
     return float(without_skins(a.manifold ^ b.manifold, MESH_TOLERANCE).volume())

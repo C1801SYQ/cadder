@@ -10,9 +10,9 @@ from typer.testing import CliRunner
 from cadder import cad
 from cadder.assembly import Assembly, AssemblyBuilder, AssemblyModel
 from cadder.bom import COLUMNS, bom, bom_csv, bom_text
-from cadder.cad import BACKEND, BooleanError, cube, cylinder, translate
+from cadder.cad import BooleanError, cube, cylinder, translate
 from cadder.cli import make_app
-from cadder.cutlist import cut_list, cut_list_csv, cut_list_text
+from cadder.cutlist import CutRow, cut_list, cut_list_csv, cut_list_text
 from cadder.hardware import AngleBar
 from cadder.layout import printed_parts
 from cadder.part import CutPiece, Part, PartKind
@@ -50,6 +50,17 @@ def test_a_round_sheet_is_measured_on_its_exact_outline_not_its_tessellation():
     assert piece.length_mm == pytest.approx(104, abs=1e-9) and piece.width_mm == pytest.approx(104, abs=1e-9)
 
 
+def test_a_sheet_part_knows_whether_its_longer_side_is_along_the_grain():
+    def sheet(x: float, y: float) -> CutPiece:
+        return Part(name="s", description="", builder=lambda: cube([x, y, 18]), kind=PartKind.SHEET).cut_piece()
+
+    along, across, square = sheet(600, 400), sheet(400, 600), sheet(500, 500)
+    assert (along.length_mm, along.width_mm, along.lengthwise) == (600, 400, True)
+    assert (across.length_mm, across.width_mm, across.lengthwise) == (600, 400, False)
+    assert square.lengthwise  # either way: it is not tied to the grain
+    assert AngleBar(30, 30, 3, 100).cut_piece().lengthwise  # cut stock: the default
+
+
 def test_cut_list_groups_the_assembly_s_cut_parts_by_stock():
     model = PROJECT.assemblies()["stack"].model()
     rows = cut_list(model)
@@ -61,6 +72,21 @@ def test_cut_list_groups_the_assembly_s_cut_parts_by_stock():
     assert "Sheet 2 mm (steel): 1 piece, 0.0008 m² in all" in text
     assert "Square tube 20×20×2 (S235): 1 piece, 40 mm in all" in text
     assert cut_list_csv(rows).splitlines()[1] == "plate,Sheet 2 mm,steel,40,20,1"
+
+
+def test_parts_of_one_stock_are_totaled_together_whether_or_not_they_name_its_material():
+    rows = [
+        CutRow("panel", CutPiece("Plywood 16 mm", "birch", 600, 400), 2),
+        CutRow("shelf", CutPiece("Plywood 16 mm", "", 500, 300), 3),
+        CutRow("tube", CutPiece("Tube", "S235", 500), 1),
+        CutRow("tube_b", CutPiece("Tube", "6060", 500), 1),
+        CutRow("tube_c", CutPiece("Tube", "", 500), 1),
+    ]
+    text = cut_list_text(rows)
+    assert "Plywood 16 mm (birch): 5 pieces" in text and "Plywood 16 mm:" not in text
+    assert (
+        "Tube (S235): 1 piece" in text and "Tube (6060): 1 piece" in text and "Tube: 1 piece" in text
+    )  # three materials
 
 
 def test_cut_list_totals_the_length_of_each_stock():
@@ -160,7 +186,6 @@ def _boolean_sheets() -> list[tuple[Part, tuple[float, float]]]:
     ]
 
 
-@pytest.mark.skipif(BACKEND != "occt", reason="exact outlines need the OpenCASCADE backend")
 def test_a_sheet_that_is_a_boolean_result_is_measured_exactly_too():
     for part, (length, width) in _boolean_sheets():
         piece = part.cut_piece()
@@ -168,15 +193,14 @@ def test_a_sheet_that_is_a_boolean_result_is_measured_exactly_too():
 
 
 def test_a_sheet_whose_exact_shape_cannot_be_built_is_measured_on_its_mesh(monkeypatch):
-    if BACKEND == "occt":
-        real = cad.Solid.exact
+    real = cad.Solid.exact
 
-        def refuse(self):
-            if self._make is not None:  # a boolean result: OpenCASCADE cannot do it
-                raise BooleanError("no")
-            return real(self)
+    def refuse(self):
+        if self._make is not None:  # a boolean result: OpenCASCADE cannot do it
+            raise BooleanError("no")
+        return real(self)
 
-        monkeypatch.setattr(cad.Solid, "exact", refuse)
+    monkeypatch.setattr(cad.Solid, "exact", refuse)
     for part, (length, width) in _boolean_sheets():
         piece = part.cut_piece()  # no error
         assert piece.length_mm == pytest.approx(length, abs=0.05) and piece.width_mm == pytest.approx(width, abs=0.05)

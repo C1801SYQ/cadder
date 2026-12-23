@@ -69,14 +69,7 @@ _DRIVER = textwrap.dedent(
 
     PARTS, ASSEMBLIES = {}, {}
     try:
-        def export(solid, path):  # a project at an old revision builds PythonSCAD solids
-            from cadder.cad import Solid, export as cad_export
-
-            if isinstance(solid, Solid):
-                return cad_export(solid, path)
-            from pythonscad import export as scad_export  # the optional (deprecated) backend
-
-            return scad_export(solid, path)
+        from cadder.cad import export
 
         try:
             project = load(config["spec"])

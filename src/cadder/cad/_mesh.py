@@ -6,8 +6,6 @@ color of a mesh made from a B-rep solid is a run of triangles with an id of its 
 reports for every triangle of a result which run it came from.
 """
 
-from __future__ import annotations
-
 import os
 from collections.abc import Sequence
 from typing import Any

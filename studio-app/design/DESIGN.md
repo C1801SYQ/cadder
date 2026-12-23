@@ -16,7 +16,7 @@ Status: first version, built from the layout directions agreed in the design rev
 
 ## Content fundamentals
 
-- **Plain words, sentence case.** "Show on its own", "Run check", "Download STL". No title case, no trailing periods on buttons.
+- **Plain words, sentence case.** "Show on its own", "Run check", "Download STLs". No title case, no trailing periods on buttons.
 - **Verbs on actions, nouns on views.** Buttons say what they do. Tabs and tools name what you get: Browse, Changes, Section X.
 - **Human labels for fields.** "Material axis", not `material_axis`; "Build direction", not `build_dir`. Map keys to labels in one place in the code. Unknown keys fall back to the key with underscores replaced by spaces and the first letter capitalized.
 - **Units always shown, with a space.** `20 mm`, `2.5 g`, `2 cm³`. Dimensions use ×: `20 × 10 × 10 mm`.

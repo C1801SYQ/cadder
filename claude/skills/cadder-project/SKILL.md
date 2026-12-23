@@ -11,9 +11,9 @@ code and process are cadder's, and the project adds only its own.
 
 ## Read first
 
-- The project's `CLAUDE.md`, `README.md` and `CODING_STANDARDS.md` (its additions).
-- cadder's `CODING_STANDARDS.md` (how code is written) and `CONTRIBUTING.md` (working process,
-  hand-over checklist, FEM checks). In a project developed beside cadder they are at
+- The project's `AGENTS.md` (`CLAUDE.md` in an older one), `README.md` and `CODING_STANDARDS.md` (its additions).
+- cadder's `CODING_STANDARDS.md` (how code is written) and `docs/guide/working-process.md`
+  (hand-over checks, design for making, FEM checks, measuring). In a project developed beside cadder they are at
   `../cadder/`; otherwise at <https://github.com/shevron/cadder>.
 
 ## Where code goes
@@ -36,6 +36,7 @@ parts, loads, layout) → the project. cadder never imports a project.
 | `cadder plates ASSEMBLY` | Printed parts laid out on print beds |
 | `cadder bom [ASSEMBLY]` | Every listed part with its count |
 | `cadder cutlist ASSEMBLY` | Parts cut from stock and sheet, grouped by stock |
+| `cadder cutplan ASSEMBLY` | How many bars and sheets to buy and how to cut them (`--json` for data; stock sizes in `Project.stock`) |
 | `cadder studio` | The project in the browser |
 | `cadder drilling [NAMES]` | Drilling templates of the project's boards |
 
@@ -61,13 +62,14 @@ A project may wrap them in `make` targets; `cadder` is its only command line.
 ## Design for making
 
 Before adding a part: can it be left out, bought, made by a simpler process, cut from a stock size, or
-made identical to one that exists? The principles are in cadder's `CONTRIBUTING.md` §2, and what is
+made identical to one that exists? The principles are in cadder's
+`docs/guide/working-process.md` ("Design for making"), and what is
 cheap for this project is in its design brief (`Project.notes["design"]`, usually
 `docs/design-brief.md`). If it has none, ask the owner what tools and sources they have.
 
 Ask the **`cadder:design-reviewer`** sub-agent for an independent, advisory review:
 
-- **Before modelling** a new mechanism or group of parts: scope "proposal", with the proposal's text
+- **Before modeling** a new mechanism or group of parts: scope "proposal", with the proposal's text
   (what it does, the parts, the process and stock of each).
 - **At a milestone,** at the latest before parts are made or ordered: scope "assembly", with the
   assembly's name.
@@ -82,7 +84,7 @@ decision log, so the next review doesn't raise them again.
 For a structural part that is new or whose load path changed: define or update its
 `PrintedPart` or `MaterialPart` FEM spec, then ask the **`cadder:fem-analyst`** sub-agent with the part names and what changed.
 Parts glued together over whole faces are checked together as a `BondedCheck` (cadder's
-`docs/fem.md`, "Bonded checks"); the sub-agent takes its name like a part's.
+`docs/guide/fem.md`, "Bonded checks"); the sub-agent takes its name like a part's.
 Several parts: **one sub-agent for all the parts the change touched** (about 6 at most), not one per
 part: it runs `cadder fem --stale` once (one process per part, all at once, within the machine-wide
 memory pool; `cadder fem A B C` would run them one after another) and returns one report with a short
@@ -144,5 +146,5 @@ it is committed. Do not start a project session with uncommitted cadder edits in
 ## Starting a new project
 
 `cadder init PATH --name PACKAGE` writes a complete small project (package, tests, Makefile,
-CLAUDE.md, the plugin enabled in `.claude/settings.json`); see cadder's README,
-"Starting a project".
+AGENTS.md, the plugin enabled in `.claude/settings.json`); see cadder's
+`docs/guide/getting-started.md`.

@@ -4,5 +4,5 @@
   "homepage": "https://github.com/shevron/cadder",
   "repository": "https://github.com/shevron/cadder",
   "license": "LGPL-3.0-or-later",
-  "keywords": ["cad", "pythonscad", "fem", "3d-printing"]
+  "keywords": ["cad", "opencascade", "fem", "3d-printing"]
 }

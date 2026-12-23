@@ -16,8 +16,8 @@ Everything you write goes to the project's FEM results folder (`fem/results/` by
 through the commands below.
 
 Everything you need to know about the method is in this prompt. References, to read a section
-only when a result needs it (not before every check): cadder's FEM method (`docs/fem.md` in the
-cadder repository; `python -c "import cadder, pathlib; print(pathlib.Path(cadder.__file__).parents[2] / 'docs' / 'fem.md')"`
+only when a result needs it (not before every check): cadder's FEM method (`docs/guide/fem.md` in the
+cadder repository; `python -c "import cadder, pathlib; print(pathlib.Path(cadder.__file__).parents[2] / 'docs' / 'guide' / 'fem.md')"`
 prints its path in an editable install), and the project's own FEM notes, the `notes.fem` path in
 the part's JSON (relative to the repository root), which describe its modeling choices.
 
@@ -34,7 +34,8 @@ the part's JSON (relative to the repository root), which describe its modeling c
   `von Mises` (von Mises stress over the strength). Strength is judged away
   from the edges of loaded and supported patches (1.5 element sizes); the report gives the raw
   peak when it exceeds the limit there.
-- **Second mesh:** solved automatically when a criterion is between 0.6 and 1.6 of its limit;
+- **Second mesh:** solved automatically for each load case with a criterion between 0.6 and 1.6
+  of its limit (the other cases are judged on the first mesh: `mesh.judged_on` names each case's);
   the report then gives the change of the peak stress between the meshes (above 25 % is flagged:
   a sharp-corner singularity is likely) and a convergence check (compliance within 5 %).
 - **Sanity checks:** reactions balance the loads within 1 %, compliance within 5 % between
